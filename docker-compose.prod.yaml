@@ -89,7 +89,7 @@ services:
       retries: 3
 
   cloudflared-caddy:
-    image: cloudflare/cloudflared:2026.11.1
+    image: cloudflare/cloudflared:2026.11.2
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
