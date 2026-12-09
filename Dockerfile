@@ -3,7 +3,7 @@
 ARG CADDY_IMAGE=caddy:2.11.9-alpine
 FROM ${CADDY_IMAGE} AS caddy-bin
 
-FROM python:3.15.2-alpine
+FROM python:3.16.0a1-alpine
 
 COPY --from=caddy-bin /usr/bin/caddy /usr/bin/caddy
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /uvx /bin/
