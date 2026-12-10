@@ -42,6 +42,13 @@ updates:
     open-pull-requests-limit: 3
     cooldown:
       default-days: 3
+    ignore:
+      # Python only ships alphas/betas/RCs for a new minor (3.16.0a1, 3.16.0rc1),
+      # and Dependabot's Docker tag parser does not treat those as pre-releases.
+      # Skip minor bumps so only 3.x.y patch releases arrive; move to the next
+      # minor by hand once its final release is out.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor"]
     groups:
       docker-minor-patch:
         applies-to: version-updates
