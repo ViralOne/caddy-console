@@ -10,8 +10,8 @@
 services:
   crowdsec:
     # Reviewed tag plus its immutable multi-arch index digest:
-    #   docker buildx imagetools inspect crowdsecurity/crowdsec:v1.8.2
-    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    #   docker buildx imagetools inspect crowdsecurity/crowdsec:v1.8.3
+    image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true

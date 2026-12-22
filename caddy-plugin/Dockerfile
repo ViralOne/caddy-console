@@ -4,7 +4,7 @@
 #   docker build -f caddy-plugin/Dockerfile --build-arg VARIANT=crowdsec -t caddy-crowdsec:local caddy-plugin
 # Both FROM lines are literal tag@digest pins so Dependabot (docker) can update them;
 # dev/plugin-go.sh uses the same builder pin.
-FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS build
+FROM caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb AS build
 ARG VARIANT=crowdsec
 # Optional module proxy override (for example direct); go.sum still pins every module.
 ARG GOPROXY
@@ -29,7 +29,7 @@ COPY --from=build /out/caddy /usr/bin/caddy
 COPY --from=build /out/caddy-console-preflight /usr/bin/caddy-console-preflight
 COPY --from=build /out/modules.json /usr/share/caddy-console/modules.json
 LABEL org.opencontainers.image.title="caddy-${VARIANT}" \
-      org.opencontainers.image.description="Caddy 2.11.9 with the CrowdSec HTTP bouncer v0.15.0 for Caddy Console plugin mode" \
+      org.opencontainers.image.description="Caddy 2.11.9 with the CrowdSec HTTP bouncer v0.15.1 for Caddy Console plugin mode" \
       org.opencontainers.image.licenses="Apache-2.0"
 # Caddy runs as root in the official image and the Compose files grant only
 # NET_BIND_SERVICE, so no file capability is needed on the replaced binary.

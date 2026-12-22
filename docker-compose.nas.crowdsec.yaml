@@ -130,7 +130,7 @@ services:
       retries: 3
 
   cloudflared-caddy:
-    image: cloudflare/cloudflared:2026.11.1
+    image: cloudflare/cloudflared:2026.12.2
     restart: unless-stopped
     read_only: true
     cap_drop:
@@ -154,7 +154,7 @@ services:
 
   crowdsec:
     # Reviewed tag plus its immutable multi-arch index digest.
-    image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
+    image: crowdsecurity/crowdsec:v1.8.3@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
     restart: unless-stopped
     # Writes its acquisition and parser files itself, then runs the image's normal start script.
     # No host files needed.

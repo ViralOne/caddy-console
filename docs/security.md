@@ -428,12 +428,12 @@ CrowdSec file sync keeps working for every site that imports
 | `ghcr.io/viralone/caddy-crowdsec` | Stock Caddy 2.11.9 plus the CrowdSec HTTP module. That module also brings the AppSec handler (unused here) and five `github.com/mholt/caddy-l4` modules the bouncer depends on (no layer4 app is configured). | Prod, internal and tunnel stacks. |
 | `ghcr.io/viralone/caddy-crowdsec-cloudflare` | The same, plus `caddy-dns/cloudflare` for DNS-01. | The NAS stack, or any stack that issues certificates with DNS-01. Using Cloudflare as a proxy or Tunnel does not need it. |
 
-Tags are `2.11.9-crowdsec-0.15.0` (Caddy and plugin versions) and
+Tags are `2.11.9-crowdsec-0.15.1` (Caddy and plugin versions) and
 `sha-<commit>`. Deploy by digest or by a `sha-*` tag, never by a moving tag.
 To read the digest:
 
 ```bash
-docker buildx imagetools inspect ghcr.io/viralone/caddy-crowdsec:2.11.9-crowdsec-0.15.0
+docker buildx imagetools inspect ghcr.io/viralone/caddy-crowdsec:2.11.9-crowdsec-0.15.1
 ```
 
 Each image records its non-standard modules at
