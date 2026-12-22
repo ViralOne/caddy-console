@@ -16,7 +16,7 @@ env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
   # caddy-crowdsec-bouncer version in the plugin image tags; must equal caddy-plugin/*/go.mod.
-  PLUGIN_VERSION: "0.15.0"
+  PLUGIN_VERSION: "0.15.1"
 
 jobs:
   test-python:

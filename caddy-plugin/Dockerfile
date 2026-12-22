@@ -29,7 +29,7 @@ COPY --from=build /out/caddy /usr/bin/caddy
 COPY --from=build /out/caddy-console-preflight /usr/bin/caddy-console-preflight
 COPY --from=build /out/modules.json /usr/share/caddy-console/modules.json
 LABEL org.opencontainers.image.title="caddy-${VARIANT}" \
-      org.opencontainers.image.description="Caddy 2.11.9 with the CrowdSec HTTP bouncer v0.15.0 for Caddy Console plugin mode" \
+      org.opencontainers.image.description="Caddy 2.11.9 with the CrowdSec HTTP bouncer v0.15.1 for Caddy Console plugin mode" \
       org.opencontainers.image.licenses="Apache-2.0"
 # Caddy runs as root in the official image and the Compose files grant only
 # NET_BIND_SERVICE, so no file capability is needed on the replaced binary.
