@@ -4,7 +4,7 @@
 #   docker build -f caddy-plugin/Dockerfile --build-arg VARIANT=crowdsec -t caddy-crowdsec:local caddy-plugin
 # Both FROM lines are literal tag@digest pins so Dependabot (docker) can update them;
 # dev/plugin-go.sh uses the same builder pin.
-FROM caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707 AS build
+FROM caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb AS build
 ARG VARIANT=crowdsec
 # Optional module proxy override (for example direct); go.sum still pins every module.
 ARG GOPROXY
