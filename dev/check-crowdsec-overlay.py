@@ -49,8 +49,12 @@ def main(caddy, console, plugin=False):
     mounts = {v.get("target"): v for v in cs.get("volumes") or []}
     # A Compose config (inline `content:` or file) is always mounted read-only.
     cfgs = {c.get("target") for c in cs.get("configs") or [] if isinstance(c, dict)}
+    # The NAS single-file stacks write the two config files from the entrypoint
+    # instead (no `configs`, which older NAS Compose editors reject).
+    script = " ".join(map(str, cs.get("entrypoint") or []))
+    written = {t for t in MOUNTS[:2] if f"cat > {t} <<" in script and "exec /bin/bash /docker_start.sh" in script}
     problems += [f"{t} is not mounted read-only" for t in MOUNTS
-                 if t not in cfgs and not (mounts.get(t) or {}).get("read_only")]
+                 if t not in cfgs and t not in written and not (mounts.get(t) or {}).get("read_only")]
     if problems:
         sys.exit("\n".join(problems))
 

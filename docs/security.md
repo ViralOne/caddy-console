@@ -256,8 +256,10 @@ ignored; on the console side the `_FILE` variable wins over the plain key. Two
 different values leave CrowdSec refusing the console's key. On the NAS, make the same
 console change under `caddy-editor` in `docker-compose.nas.crowdsec.yaml`.
 NAS (no checkout needed): pick one file, nothing to combine: `docker-compose.nas.yaml` (base),
-`docker-compose.nas.crowdsec.yaml` (with CrowdSec) or `docker-compose.nas.crowdsec-plugin.yaml` (plugin mode);
-acquisition and parser are inline `configs`.
+`docker-compose.nas.crowdsec.yaml` (with CrowdSec) or `docker-compose.nas.crowdsec-plugin.yaml` (plugin mode).
+They use only plain `${VAR}` interpolation and no `configs`, so older NAS Compose editors (UGREEN) accept them;
+the CrowdSec container writes its acquisition and parser files itself on every start.
+The NAS files set the console and plugin images to literal `sha-*` tags: bump them to the tag CI publishes on `master`.
 The `crowdsec/` directory of this repository must sit next to the Compose
 files: the overlay mounts its acquisition and parser files read-only.
 

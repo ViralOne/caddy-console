@@ -1,9 +1,9 @@
-# NAS + CrowdSec (file sync) in ONE self-contained file (no repo
-# checkout; acquisition and parser are inline `configs`). Can be pasted as a single stack.
-# Env vars: CADDY_CONSOLE_IMAGE (e.g. ghcr.io/viralone/caddy-console:pr-14),
-# CROWDSEC_CONSOLE_BOUNCER_KEY (python -c "import secrets; print(secrets.token_hex(32))"),
-# plus the NAS vars (CLOUDFLARE_*, AUTH_MODE, SECRET_KEY, SERVER_URL, ...).
-# Optional: CROWDSEC_MACHINE_ID/_PASSWORD, CROWDSEC_ORIGINS, CROWDSEC_POLL_INTERVAL.
+# NAS + CrowdSec (file sync) in ONE self-contained file: paste it as a single stack.
+# Uses only plain ${VAR} interpolation and no `configs`, so older NAS Compose editors
+# (e.g. UGREEN) accept it; CrowdSec writes its acquisition and parser files itself.
+# Stack variables, in addition to the NAS ones (CLOUDFLARE_*, AUTH_MODE, SECRET_KEY, SERVER_URL, ...):
+#   CROWDSEC_CONSOLE_BOUNCER_KEY (python3 -c "import secrets; print(secrets.token_hex(32))")
+#   BANS_NEVER, CROWDSEC_MACHINE_ID, CROWDSEC_MACHINE_PASSWORD: may be empty
 # UI unban (once): docker exec <crowdsec> cscli machines add caddy-console-writer --password '<pw>' -f /dev/null
 #   then set CROWDSEC_MACHINE_ID=caddy-console-writer and CROWDSEC_MACHINE_PASSWORD=<pw>.
 services:
@@ -48,7 +48,8 @@ services:
       retries: 3
 
   caddy-editor:
-    image: ${CADDY_CONSOLE_IMAGE:?Set CADDY_CONSOLE_IMAGE, e.g. ghcr.io/viralone/caddy-console:pr-14}
+    # Bump to the sha-* tag CI publishes on master.
+    image: ghcr.io/viralone/caddy-console:sha-0d60d80
     restart: unless-stopped
     user: "0:0"
     read_only: true
@@ -86,7 +87,7 @@ services:
       BANS_ENABLED: "true"
       BANS_DIR: "/etc/caddy/console"
       BANS_MAX: "10000"
-      BANS_NEVER: ""
+      BANS_NEVER: "${BANS_NEVER}"
       CLIENT_IP_MODE: "direct"
       CLOUDFLARE_RANGES_AUTO_UPDATE: "true"
       COUNTRY_MAX_PREFIXES: "20000"
@@ -96,13 +97,13 @@ services:
       GUNICORN_TIMEOUT: "90"
       GUNICORN_PRELOAD: "true"
       CROWDSEC_URL: http://crowdsec:8080
-      CROWDSEC_CONSOLE_BOUNCER_KEY: ${CROWDSEC_CONSOLE_BOUNCER_KEY:?Set CROWDSEC_CONSOLE_BOUNCER_KEY}
-      CROWDSEC_ORIGINS: ${CROWDSEC_ORIGINS:-crowdsec,cscli}
-      CROWDSEC_POLL_INTERVAL: ${CROWDSEC_POLL_INTERVAL:-10}
-      BANS_SYNC_INTERVAL: ${BANS_SYNC_INTERVAL:-30}
+      CROWDSEC_CONSOLE_BOUNCER_KEY: "${CROWDSEC_CONSOLE_BOUNCER_KEY}"
+      CROWDSEC_ORIGINS: "crowdsec,cscli"
+      CROWDSEC_POLL_INTERVAL: "10"
+      BANS_SYNC_INTERVAL: "30"
       # Optional CrowdSec machine login so Security can unban decisions.
-      CROWDSEC_MACHINE_ID: ${CROWDSEC_MACHINE_ID:-}
-      CROWDSEC_MACHINE_PASSWORD: ${CROWDSEC_MACHINE_PASSWORD:-}
+      CROWDSEC_MACHINE_ID: "${CROWDSEC_MACHINE_ID}"
+      CROWDSEC_MACHINE_PASSWORD: "${CROWDSEC_MACHINE_PASSWORD}"
 
     volumes:
       - /volume2/docker/caddy/caddy:/etc/caddy
@@ -155,6 +156,50 @@ services:
     # Reviewed tag plus its immutable multi-arch index digest.
     image: crowdsecurity/crowdsec:v1.8.2@sha256:65b74942f7e7ed5c60fde4ac15fc4ba715904c398c8b16dd451f4907d90347d4
     restart: unless-stopped
+    # Writes its acquisition and parser files itself, then runs the image's normal start script.
+    # No host files needed.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        set -e
+        mkdir -p /etc/crowdsec/acquis.d /etc/crowdsec/parsers/s02-enrich
+        # Remove directories left where these files go (e.g. by an earlier bind mount).
+        for f in /etc/crowdsec/acquis.d/caddy.yaml /etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml; do
+          if [ -d "$$f" ]; then rm -rf "$$f"; fi
+        done
+        cat > /etc/crowdsec/acquis.d/caddy.yaml <<'ACQUIS'
+        # Caddy Console's CrowdSec acquisition (docs/security.md#crowdsec-file-sync).
+        # Only the live file: rotated archives (access-*.log) are never replayed.
+        filenames:
+          - /var/log/caddy/access.log
+        labels:
+          type: caddy
+        ACQUIS
+        cat > /etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml <<'PARSER'
+        # Caddy Console deletes request>headers and resp_headers from the access log
+        # (they carry cookies and tokens), so crowdsecurity/caddy-logs finds no
+        # User-Agent and no Www-Authenticate header. The console's "CrowdSec: log
+        # fields for detection" snippet appends two safe top-level fields instead:
+        #   user_agent      the request's User-Agent
+        #   auth_challenge  the response's Www-Authenticate (set by basic_auth on a 401)
+        # This enricher maps them to what the shipped scenarios read:
+        #   crowdsecurity/http-bad-user-agent  evt.Parsed.http_user_agent
+        #   crowdsecurity/http-generic-bf      evt.Meta.sub_type == 'auth_fail'
+        # (the same rule caddy-logs applies to the unfiltered Www-Authenticate header).
+        # It never sees Cookie, Authorization or a body: those are not in the log.
+        name: caddy-console/caddy-safe-fields
+        description: "Safe User-Agent and Basic auth failure fields from Caddy Console's filtered access log"
+        filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && evt.Unmarshaled.caddy.request != nil"
+        statics:
+          - parsed: http_user_agent
+            expression: "evt.Parsed.http_user_agent not in ['', nil] ? evt.Parsed.http_user_agent : get(evt.Unmarshaled.caddy, 'user_agent')"
+          - meta: http_user_agent
+            expression: evt.Parsed.http_user_agent
+          - meta: sub_type
+            expression: "evt.Meta.sub_type not in ['', nil] ? evt.Meta.sub_type : (evt.Meta.http_status == '401' && get(evt.Unmarshaled.caddy, 'auth_challenge') != nil && evt.Unmarshaled.caddy.auth_challenge startsWith 'Basic' ? 'auth_fail' : nil)"
+        PARSER
+        exec /bin/bash /docker_start.sh
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
@@ -162,18 +207,11 @@ services:
       COLLECTIONS: crowdsecurity/caddy
       PARSERS: crowdsecurity/whitelists
       DISABLE_ONLINE_API: "true"
-      BOUNCER_KEY_caddy_console: ${CROWDSEC_CONSOLE_BOUNCER_KEY:?Set CROWDSEC_CONSOLE_BOUNCER_KEY}
+      BOUNCER_KEY_caddy_console: "${CROWDSEC_CONSOLE_BOUNCER_KEY}"
     volumes:
       - crowdsec-config:/etc/crowdsec
       - crowdsec-data:/var/lib/crowdsec/data
       - caddy-logs:/var/log/caddy:ro
-    configs:
-      - source: crowdsec-acquis-caddy
-        target: /etc/crowdsec/acquis.d/caddy.yaml
-        mode: 0444
-      - source: crowdsec-parser-safe-fields
-        target: /etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml
-        mode: 0444
     networks:
       - crowdsec-lapi
       - crowdsec-egress
@@ -183,41 +221,6 @@ services:
       timeout: 10s
       retries: 5
       start_period: 90s
-
-configs:
-  crowdsec-acquis-caddy:
-    content: |
-      # Caddy Console's CrowdSec acquisition (docs/security.md#crowdsec-file-sync).
-      # Only the live file: rotated archives (access-*.log) are never replayed.
-      filenames:
-        - /var/log/caddy/access.log
-      labels:
-        type: caddy
-
-  crowdsec-parser-safe-fields:
-    content: |
-      # Caddy Console deletes request>headers and resp_headers from the access log
-      # (they carry cookies and tokens), so crowdsecurity/caddy-logs finds no
-      # User-Agent and no Www-Authenticate header. The console's "CrowdSec: log
-      # fields for detection" snippet appends two safe top-level fields instead:
-      #   user_agent      the request's User-Agent
-      #   auth_challenge  the response's Www-Authenticate (set by basic_auth on a 401)
-      # This enricher maps them to what the shipped scenarios read:
-      #   crowdsecurity/http-bad-user-agent  evt.Parsed.http_user_agent
-      #   crowdsecurity/http-generic-bf      evt.Meta.sub_type == 'auth_fail'
-      # (the same rule caddy-logs applies to the unfiltered Www-Authenticate header).
-      # It never sees Cookie, Authorization or a body: those are not in the log.
-      name: caddy-console/caddy-safe-fields
-      description: "Safe User-Agent and Basic auth failure fields from Caddy Console's filtered access log"
-      filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && evt.Unmarshaled.caddy.request != nil"
-      statics:
-        - parsed: http_user_agent
-          expression: "evt.Parsed.http_user_agent not in ['', nil] ? evt.Parsed.http_user_agent : get(evt.Unmarshaled.caddy, 'user_agent')"
-        - meta: http_user_agent
-          expression: evt.Parsed.http_user_agent
-        - meta: sub_type
-          expression: "evt.Meta.sub_type not in ['', nil] ? evt.Meta.sub_type : (evt.Meta.http_status == '401' && get(evt.Unmarshaled.caddy, 'auth_challenge') != nil && evt.Unmarshaled.caddy.auth_challenge startsWith 'Basic' ? 'auth_fail' : nil)"
-
 
 networks:
   caddy-public:
