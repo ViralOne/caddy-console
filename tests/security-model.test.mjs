@@ -463,7 +463,9 @@ check('evidenceUrl opens the hour before a ban, for single addresses only', () =
 });
 check('sensitivityRows lists each host once, skips the console and keeps stored ones', () => {
   assert.deepEqual(M.sensitivityRows([{ hosts: ['b.com'] }, { hosts: ['a.com'], policies: { crowdsec: { status: 'enforced' } } }, { hosts: ['console.com'], status: 'management' }], { 'a.com': 'off', 'old.com': 'relaxed' }),
-    [{ host: 'a.com', level: 'off', note: '' }, { host: 'b.com', level: 'standard', note: 'No effect until this site imports the CrowdSec ban list' }, { host: 'old.com', level: 'relaxed', note: 'Not in Caddy' }]);
+    [{ host: 'a.com', level: 'off', wildcard: false, note: '' }, { host: 'b.com', level: 'standard', wildcard: false, note: 'No effect until this site imports the CrowdSec ban list' }, { host: 'old.com', level: 'relaxed', wildcard: false, note: 'Not in Caddy' }]);
+  assert.deepEqual(M.sensitivityRows([{ hosts: ['*.a.com'], policies: { crowdsec: { status: 'enforced' } } }], {}),
+    [{ host: '*.a.com', level: 'standard', wildcard: true, note: 'Not available for a wildcard: it would also apply to sites with their own name' }]);
   assert.match(M.ruleText('crowdsecurity/http-probing'), /More than 10/);
   assert.equal(M.ruleText('constructor'), '');
 });

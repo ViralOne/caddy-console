@@ -46,15 +46,15 @@ class Case(unittest.TestCase):
 
 class DetectionTest(Case):
     def test_a_level_is_rendered_for_its_hosts_only_and_standard_removes_it(self):
-        for host, level in (("b.example.com", "relaxed"), ("a.example.com", "relaxed"), ("*.example.org", "off")):
+        for host, level in (("b.example.com", "relaxed"), ("a.example.com", "relaxed"), ("c.example.org", "off")):
             body, status = service.set_detection({"host": host, "level": level}, ACTOR)
             self.assertEqual(status, 200, body)
         self.assertIn("@caddy_console_crowdsec_rules_relaxed host a.example.com b.example.com\n"
                       "log_append @caddy_console_crowdsec_rules_relaxed caddy_console_rules relaxed\n", self.policy())
-        self.assertIn("@caddy_console_crowdsec_rules_off host *.example.org\n", self.policy())
+        self.assertIn("@caddy_console_crowdsec_rules_off host c.example.org\n", self.policy())
         self.assertNotIn("caddy_console_rules", self.policy("manual"))
-        self.assertEqual(detection.load(), {"a.example.com": "relaxed", "b.example.com": "relaxed", "*.example.org": "off"})
-        self.assertIn(("detection_changed", "*.example.org off"), self.events())
+        self.assertEqual(detection.load(), {"a.example.com": "relaxed", "b.example.com": "relaxed", "c.example.org": "off"})
+        self.assertIn(("detection_changed", "c.example.org off"), self.events())
         for host in list(detection.load()):
             service.set_detection({"host": host, "level": "standard"}, ACTOR)
         self.assertEqual(detection.load(), {})
@@ -67,7 +67,8 @@ class DetectionTest(Case):
         self.assertIn("203.0.113.9", self.policy())
 
     def test_input_that_could_change_the_caddyfile_is_refused(self):
-        for host in ("a b", "a\nb", "a{b", "{env.X}", "", None, "x" * 254, "a..b", "-a.com", "*", 5):
+        for host in ("a b", "a\nb", "a{b", "{env.X}", "", None, "x" * 254, "a..b", "-a.com", "*", 5,
+                     "*.example.com"):
             with self.subTest(host=host):
                 body, status = service.set_detection({"host": host, "level": "off"}, ACTOR)
                 self.assertEqual((status, body["code"]), (400, "invalid_host"))
@@ -145,6 +146,14 @@ class ExpiringAllowlistTest(Case):
         self.assertEqual(service.add_ban({"value": self.IP, "duration": "4h"}, ACTOR, None)[1], 201)
         self.assertEqual(self.add(duration="4h")[1], 201)
         self.assertEqual(len(allowlist.load()), 1)
+
+    def test_the_plugin_allowlist_command_leaves_out_temporary_entries(self):
+        self.add(duration="4h")
+        service.add_allowlist({"value": "198.51.100.8"}, ACTOR)
+        with mock.patch.object(service, "_plugin_active", lambda: True):
+            command = service._plugin_status(None, store.load(), {}, "")["allowlist"]
+        self.assertIn("198.51.100.8", command)
+        self.assertNotIn(self.IP, command)
 
     def test_a_bad_expiry_is_corrupt(self):
         self.add(duration="4h")

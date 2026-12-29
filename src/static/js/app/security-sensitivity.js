@@ -31,7 +31,7 @@ export function SensitivitySection({ sites, levels, writable, onDone }) {
             <tr key=${r.host}>
               <td class="c-addr"><span class="mono">${r.host}</span>${r.note && html`<span class="c-geo muted">${r.note}</span>`}</td>
               <td data-label="Sensitivity"><label><span class="sr">Sensitivity for ${r.host}</span>
-                <${Select} value=${r.level} options=${SENSITIVITY} disabled=${!writable || busy !== null} onChange=${e => save(r.host, e.currentTarget.value)} /></label></td>
+                <${Select} value=${r.level} options=${SENSITIVITY} disabled=${r.wildcard || !writable || busy !== null} onChange=${e => save(r.host, e.currentTarget.value)} /></label></td>
             </tr>`)}</tbody>
         </table>
       </div>`}

@@ -420,7 +420,7 @@ Two rules also ban ordinary visitors of busy apps. Security sets them per site:
 | Off | never bans | never bans |
 
 Every other rule (password guessing, exploits, sensitive files, scanners) stays
-on at every level. The site must import the CrowdSec ban file or
+on at every level. A wildcard site (`*.example.com`) keeps the standard rules. The site must import the CrowdSec ban file or
 `protect_crowdsec`: that is what writes the level to the access log
 (`caddy_console_rules`). CrowdSec needs two files that act on it,
 `crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml` and

@@ -21,7 +21,7 @@ LEVELS = ("relaxed", "off")                      # stored; "standard" is the abs
 MAX_SITES = 500
 MAX_BYTES = 256 * 1024
 _LABEL = r"[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?"
-_HOST = re.compile(rf"(?:\*\.)?{_LABEL}(?:\.{_LABEL})*")
+_HOST = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
 
 
 class InputError(ValueError):
@@ -31,7 +31,9 @@ class InputError(ValueError):
 
 
 def valid_host(host) -> bool:
-    """Only what a Caddy `host` matcher takes literally: it is written into a policy file."""
+    """Only what a Caddy `host` matcher takes literally: it is written into a policy
+    file. No wildcard: every site imports that file, so *.example.com would also
+    relax admin.example.com, which has its own site and shows its own level."""
     return isinstance(host, str) and len(host) <= 253 and _HOST.fullmatch(host) is not None
 
 
@@ -59,7 +61,7 @@ def change(sites, payload) -> tuple:
     host, level = payload.get("host"), payload.get("level")
     host = host.strip().lower() if isinstance(host, str) else host
     if not valid_host(host):
-        raise InputError("invalid_host", "Sensitivity can only be set for a site with a plain hostname.")
+        raise InputError("invalid_host", "Sensitivity can only be set for a site with a plain hostname, not a wildcard.")
     if level != "standard" and level not in LEVELS:
         raise InputError("invalid_level", "Choose standard, relaxed or off.")
     out = {h: v for h, v in sites.items() if h != host}

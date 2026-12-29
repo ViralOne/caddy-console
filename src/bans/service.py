@@ -1726,7 +1726,9 @@ def _plugin_status(live, state, holds, text) -> dict:
         return {"enabled": False}
     problem = plugin.admin_problem(live) if live is not None else None
     data = fsio.read_bytes(render.PLUGIN.path)
-    static = protected.build(never=never_networks(), allowlist=allowlist.networks(allowlist.load_or_default()),
+    # cscli would keep a temporary entry for good, so only permanent ones are suggested.
+    lasting = [e for e in allowlist.load_or_default() if e.expires_at is None]
+    static = protected.build(never=never_networks(), allowlist=allowlist.networks(lasting),
                              docker=protected.read_docker_networks())
     return {
         "enabled": True, "module": module, "refused": problem is not None,

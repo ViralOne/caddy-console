@@ -54,9 +54,9 @@ export function sensitivityRows(sites, levels) {
   const hostsOf = (list) => list.flatMap(s => s.hosts || []);
   const live = hostsOf(own);
   const covered = hostsOf(own.filter(s => ['crowdsec', 'plugin'].some(n => ENFORCES.includes(s.policies?.[n]?.status))));
-  const note = (host) => (!live.includes(host) ? 'Not in Caddy' : covered.includes(host) ? '' : 'No effect until this site imports the CrowdSec ban list');
+  const note = (host) => (host.includes('*') ? 'Not available for a wildcard: it would also apply to sites with their own name' : !live.includes(host) ? 'Not in Caddy' : covered.includes(host) ? '' : 'No effect until this site imports the CrowdSec ban list');
   return [...new Set([...live, ...Object.keys(stored)])].sort()
-    .map(host => ({ host, level: stored[host] || 'standard', note: note(host) }));
+    .map(host => ({ host, level: stored[host] || 'standard', wildcard: host.includes('*'), note: note(host) }));
 }
 
 const EVIDENCE_BEFORE = 3600;
