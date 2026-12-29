@@ -39,6 +39,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -148,6 +153,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -261,6 +271,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -306,6 +321,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "crowdsec"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -446,6 +466,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -592,6 +617,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -637,6 +667,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "crowdsec"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -1069,6 +1104,11 @@
                   "routes": [
                    {
                     "handle": [
+                     {
+                      "handler": "log_append",
+                      "key": "caddy_console_blocked",
+                      "value": "manual"
+                     },
                      {
                       "handler": "static_response",
                       "status_code": 403

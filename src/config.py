@@ -96,6 +96,10 @@ BANS_MAX = bounded_int("BANS_MAX", 10000, 1, 100000)
 # Extra protected IPs/CIDRs, comma or space separated. Parsed by src/bans/protected.py
 # at app start; one invalid token refuses startup.
 BANS_NEVER = os.environ.get("BANS_NEVER", "")
+# Keep this server's own public IP in the protected set, looked up every few
+# minutes (src/bans/serverip.py). Turn it off when the server shares its
+# outgoing address with strangers, for example behind a commercial VPN.
+BANS_PROTECT_SERVER_IP = os.environ.get("BANS_PROTECT_SERVER_IP", "true").strip().lower() not in ("0", "false", "no")
 
 # CrowdSec file sync (docs/security.md#crowdsec-file-sync). Only the optional
 # docker-compose.crowdsec.yaml sets CROWDSEC_URL; empty means no CrowdSec at all.

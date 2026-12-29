@@ -37,6 +37,7 @@ class RenderTest(unittest.TestCase):
             "\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n"
             "}\n"
             "handle @caddy_console_manual_banned {\n"
+            "\tlog_append caddy_console_blocked manual\n"
             "\trespond 403\n"
             "}\n"))
 

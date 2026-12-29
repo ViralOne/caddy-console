@@ -358,7 +358,7 @@ function App() {
 
       <section class="sec-s" aria-labelledby="sec-prot-h">
         <${SectionHead} id="sec-prot-h" title="Never ban" desc="Refused at input and excluded again by every generated policy. Bans already covering an entry stop being enforced." />
-        <${AllowlistSection} info=${status.allowlist} writable=${writable} onDone=${load}>
+        <${AllowlistSection} info=${status.allowlist} serverIp=${status.server_ip} writable=${writable} onDone=${load}>
           <${Protected} groups=${(status.protected || []).filter(g => g.category !== 'allowlist')} />
         </${AllowlistSection}>
       </section>

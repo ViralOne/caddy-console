@@ -120,17 +120,42 @@ generated file, so a stale or broad record cannot lock them out: loopback,
 RFC 1918 private ranges, link-local (`169.254.0.0/16`, `fe80::/10`), CGNAT
 (`100.64.0.0/10`), IPv6 unique local (`fc00::/7`), unspecified, multicast and
 reserved addresses, the console container's Docker networks, every entry in
-`BANS_NEVER`, and verified console addresses. Ranges wider than `/16` (IPv4)
+`BANS_NEVER`, this server's own public IP, and verified console addresses. Ranges wider than `/16` (IPv4)
 or `/48` (IPv6) are refused.
 
 The console verifies your address only from the TCP connection. Behind
 Cloudflare Tunnel or a front proxy that is a private Docker address, so the
-console cannot see your real address: **put your stable WAN address in
-`BANS_NEVER`** (or add it under **Never ban** in Security).
+console cannot see your real address. If you connect from the same network as
+the server, its [public IP](#this-servers-own-public-ip) is already covered;
+**put any other stable address you use in `BANS_NEVER`** (or add it under **Never ban** in Security).
 
 **Never ban** in Security (or "Never ban this IP" in the Explore IP popover) manages a list in `BACKUP_DIR/allowlist.json` (at most 500 IPs/CIDRs, no wider than `/8` or `/32` for IPv6; `GET`/`POST /api/security/allowlist`, `DELETE /api/security/allowlist/<id>`).
 Each change regenerates every policy that repeats the exclusion (manual, CrowdSec, plugin route, country policy) in one transaction and one reload; new bans and CrowdSec decisions overlapping an entry are refused, and existing bans it covers are marked "protected by allowlist" and stop being enforced.
 Entries overlapping the Cloudflare edge are accepted but never rendered into an exclusion. A corrupt `allowlist.json` keeps the last generated policies and pauses every policy change until you fix or remove it.
+
+### This server's own public IP
+
+From home, over a VPN that exits there, or from the server itself, a request to
+your public hostname usually arrives from the server's own public IP. A ban of
+that address would lock you out, so it is always protected.
+
+- The console asks `https://1.1.1.1/cdn-cgi/trace` (and its IPv6 address) every
+  5 minutes. The request carries nothing about your install.
+- When the address changes, the new one replaces the old one in every policy file
+  with one reload. Until the next check, the new address is not protected yet.
+- If the lookup fails, the last address stays protected for up to 7 days and
+  Security shows a warning.
+- For IPv6 the whole `/64` is protected, because every device behind one
+  connection has its own address in it.
+- Private, Cloudflare edge and WARP addresses are never accepted.
+
+Everyone who shares that address is exempt too: every device on your network, and
+strangers if the server goes out through a commercial VPN or carrier-grade NAT.
+In that case set `BANS_PROTECT_SERVER_IP=false`; the exemption is then removed.
+It is also an exemption from the country policy.
+
+CrowdSec can still list a decision for the address. Security marks it as
+protected, and Caddy does not enforce it.
 
 ## Durations and expiry
 
@@ -353,6 +378,19 @@ Look for `evt.Meta.source_ip`, `http_path`, `http_verb` and `http_status`. The
 Docker or Cloudflare address; if it is not, fix `trusted_proxies` first (see
 [Which address is banned](#which-address-is-banned)). CrowdSec's parser uses
 Caddy's resolved `client_ip`, the same address a ban matches.
+
+### Blocked requests do not renew a ban
+
+A banned client that keeps retrying collects `403`s. If CrowdSec read those as
+new attacks (`http-probing`, `http-generic-403-bf`), the ban would renew itself.
+Every `403` from the console's ban files and country policy therefore carries
+the access-log field `caddy_console_blocked`, and the repository's parser drops
+those lines. It also drops `403`s from an address with an active decision, which
+covers plugin mode and other bouncers. A `403` from your application still counts.
+
+After upgrading, update the parser too: copy the new
+`caddy-console-safe-fields.yaml` (or the whole NAS stack file) and recreate the
+CrowdSec container.
 
 ### Origins and capacity
 
@@ -906,6 +944,7 @@ Recovery never needs port 2019 published.
 | `BANS_DIR` | `/etc/caddy/console` | Directory for generated Caddy files, inside the Caddyfile directory. |
 | `BANS_MAX` | `10000` | Maximum prefixes rendered into Caddy (measured above). |
 | `BANS_NEVER` | empty | Extra protected IPs/CIDRs, comma or space separated. An invalid entry stops startup. |
+| `BANS_PROTECT_SERVER_IP` | `true` | Never ban [this server's own public IP](#this-servers-own-public-ip). |
 | `CLIENT_IP_MODE` | `direct` | Default client-IP profile (`direct`, `cloudflare-proxied`, `cloudflare-tunnel`) until one is saved in Security. |
 | `CLOUDFLARE_RANGES_AUTO_UPDATE` | `true` | Daily refresh of Cloudflare's edge ranges in proxied mode. |
 | `COUNTRY_MAX_PREFIXES` | `20000` | Direct country policy prefix cap (1-20000, measured above). |

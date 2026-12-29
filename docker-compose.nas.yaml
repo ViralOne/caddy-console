@@ -79,6 +79,7 @@ services:
       BANS_DIR: "/etc/caddy/console"
       BANS_MAX: "10000"
       BANS_NEVER: ""
+      BANS_PROTECT_SERVER_IP: "true"
       CLIENT_IP_MODE: "direct"
       CLOUDFLARE_RANGES_AUTO_UPDATE: "true"
       COUNTRY_MAX_PREFIXES: "20000"

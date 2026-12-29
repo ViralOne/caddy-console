@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from .. import config
 from ..config import BACKUP_DIR
 from . import countrydata, fsio
-from .render import COUNTRY, HEADER
+from .render import BLOCKED_FIELD, COUNTRY, HEADER
 
 PATH = os.path.join(BACKUP_DIR, "country-policy.json")
 VERSION = 1
@@ -186,7 +186,7 @@ def render(p: Policy, mode: str, peers, exclusion_tokens, directory=None):
                 f"vars {MARKER} off\n")
         return text.encode("ascii"), facts
     matcher = COUNTRY.matcher
-    tail = [f"handle @{matcher} {{\n", "\trespond 403\n", "}\n"]
+    tail = [f"handle @{matcher} {{\n", f"\tlog_append {BLOCKED_FIELD} {COUNTRY.name}\n", "\trespond 403\n", "}\n"]
     if mode == "direct":
         try:
             ranges, month = countrydata.load(p.countries, directory)

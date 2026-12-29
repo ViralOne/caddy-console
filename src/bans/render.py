@@ -10,6 +10,10 @@ from dataclasses import dataclass
 from .. import config
 from . import addr, lapi
 
+# The access-log field on every 403 a managed file answers. The CrowdSec parser
+# (crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml) drops those lines:
+# read as attacks, a banned client's retries would renew its ban forever.
+BLOCKED_FIELD = "caddy_console_blocked"
 HEADER = "# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
 
 
@@ -112,6 +116,7 @@ def render_policy(source: PolicySource, prefixes, exclusion_tokens, limit=None) 
             "\tnot client_ip " + " ".join(exclusion_tokens) + "\n",
             "}\n",
             f"handle @{source.matcher} {{\n",
+            f"\tlog_append {BLOCKED_FIELD} {source.name}\n",
             "\trespond 403\n",
             "}\n",
         ]

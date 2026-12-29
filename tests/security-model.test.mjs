@@ -427,6 +427,19 @@ check('CrowdSec records while CrowdSec is off are listed as not syncing', () => 
   assert.deepEqual(M.crowdsecRowAction(rows[0], { enabled: false, write_configured: true }), { kind: 'none' });
   assert.equal(M.banRows([{ id: 'c', source: 'crowdsec', value: '1.2.3.4' }], undefined)[0].sourceLabel, 'CrowdSec (not syncing)');
 });
+check('serverIpText says what is protected, what failed and nothing when off', () => {
+  assert.equal(M.serverIpText(undefined), null);
+  assert.equal(M.serverIpText({ enabled: false, addresses: [] }), null);
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], last_error: null }),
+    { tone: 'info', text: "This server's public IP (198.51.100.7) is never banned. It is updated automatically when it changes." });
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: [], last_error: null }),
+    { tone: 'info', text: "This server's public IP has not been looked up yet." });
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], last_error: 'timed out' }),
+    { tone: 'warn', text: "The last check of this server's public IP failed (timed out). 198.51.100.7 stays protected for now." });
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: [], last_error: 'timed out' }),
+    { tone: 'warn', text: "This server's public IP could not be looked up (timed out), so it is not protected. Add it below." });
+  assert.equal(M.protectedLabel('server'), "this server's public IP");
+});
 check('allowlistPayload trims, requires a single value and caps the note', () => {
   assert.deepEqual(M.allowlistPayload({ value: ' 198.51.100.7 ', note: ' home ' }), { value: '198.51.100.7', note: 'home' });
   assert.deepEqual(M.allowlistPayload({ value: '10.0.0.0/8' }), { value: '10.0.0.0/8', note: '' });

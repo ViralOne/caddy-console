@@ -49,6 +49,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -148,6 +153,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "crowdsec"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -256,6 +266,11 @@
                  {
                   "handler": "static_response",
                   "status_code": 403
+                 },
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
                  }
                 ]
                }
@@ -435,6 +450,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -561,6 +581,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -667,6 +692,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -778,6 +808,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -918,6 +953,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -1065,6 +1105,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -1158,6 +1203,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -1203,6 +1253,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "crowdsec"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -1371,6 +1426,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -1480,6 +1540,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403
@@ -1597,6 +1662,11 @@
                {
                 "handle": [
                  {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
+                 {
                   "handler": "static_response",
                   "status_code": 403
                  }
@@ -1701,6 +1771,11 @@
                   "routes": [
                    {
                     "handle": [
+                     {
+                      "handler": "log_append",
+                      "key": "caddy_console_blocked",
+                      "value": "manual"
+                     },
                      {
                       "handler": "static_response",
                       "status_code": 403
@@ -1825,6 +1900,11 @@
               "routes": [
                {
                 "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_blocked",
+                  "value": "manual"
+                 },
                  {
                   "handler": "static_response",
                   "status_code": 403

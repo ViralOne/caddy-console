@@ -77,8 +77,16 @@ it wait-decisions
 t0=$(date +%s); cscli decisions add --ip 203.0.113.70 --duration 1h --reason caddy-console-it >/dev/null
 it wait-enforced 203.0.113.70 "$t0" 60 403
 it check-records 203.0.113.70 cscli
+# Its retries never renew the ban: not while the decision is active, and not after
+# it is deleted while Caddy still answers 403 (only the access-log marker tells).
+it banned-retries 203.0.113.70
 t0=$(date +%s); cscli decisions delete --ip 203.0.113.70 >/dev/null
+it banned-retries 203.0.113.70
 it wait-enforced 203.0.113.70 "$t0" 60 200
+if cscli decisions list --ip 203.0.113.70 -o json | grep -q '"scenario"'; then
+  echo "a banned client's own 403s banned it again" >&2; exit 1
+fi
+echo "banned retries: no new ban"
 
 # Unban from the console: the decision is gone from LAPI and the file stops enforcing within 60 s.
 cscli decisions add --ip 203.0.113.70 --duration 1h --reason caddy-console-it >/dev/null

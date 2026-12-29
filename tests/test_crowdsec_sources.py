@@ -68,7 +68,7 @@ class RenderTest(SourcesCase):
         data = render.render_policy(CS, [addr.canonical("203.0.113.9")], ["private_ranges"], 10)
         self.assertEqual(data.decode(), render.HEADER + "vars caddy_console_crowdsec_policy 1\n"
                          "@caddy_console_crowdsec_banned {\n\tclient_ip 203.0.113.9\n\tnot client_ip private_ranges\n}\n"
-                         "handle @caddy_console_crowdsec_banned {\n\trespond 403\n}\n")
+                         "handle @caddy_console_crowdsec_banned {\n\tlog_append caddy_console_blocked crowdsec\n\trespond 403\n}\n")
         self.assertEqual(render.render_policy(CS, [], ["private_ranges"], 10).decode(),
                          render.HEADER + "vars caddy_console_crowdsec_policy 1\n")
         self.assertEqual((CS.glob, CS.import_line), ("bans-crowdsec*.caddy", f"import {env.BANS_DIR}/bans-crowdsec*.caddy"))

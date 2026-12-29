@@ -72,13 +72,13 @@ class SyncThreadTest(unittest.TestCase):
 
     def test_sync_thread_only_when_crowdsec_is_configured(self):
         with mock.patch.object(jobs.config, "CLOUDFLARE_RANGES_AUTO_UPDATE", False):
-            self.assertEqual(self.started_names(), ["bans-expiry", "country-policy"])
+            self.assertEqual(self.started_names(), ["bans-expiry", "country-policy", "server-ip"])
             jobs._started = False
             _crowdsec.enable(self)
-            self.assertEqual(self.started_names(), ["bans-expiry", "country-policy", "bans-sync"])
+            self.assertEqual(self.started_names(), ["bans-expiry", "country-policy", "server-ip", "bans-sync"])
 
     def test_cloudflare_range_thread_follows_its_switch(self):
-        self.assertEqual(self.started_names(), ["bans-expiry", "cloudflare-ranges", "country-policy"])
+        self.assertEqual(self.started_names(), ["bans-expiry", "cloudflare-ranges", "country-policy", "server-ip"])
 
     def run_loop(self, leads, steps_before_stop=2, crash=False):
         stop, steps = threading.Event(), []

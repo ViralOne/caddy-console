@@ -116,6 +116,26 @@ def _country_loop(stop) -> None:
             return
 
 
+SERVER_IP_TICK_SECONDS = 60
+
+
+def _server_ip_loop(stop) -> None:
+    """Keep the server's own public IP protected; server_ip_tick decides whether a lookup is due."""
+    from . import service
+    last = None
+    while True:
+        try:
+            result = service.server_ip_tick()
+            if result == "failed" and last != "failed":
+                log.warning("IP bans: the server's public IP check failed; the last known address stays protected")
+            if result != "busy":
+                last = result if result in ("failed", "updated") else last
+        except Exception:  # noqa: BLE001 - the thread must survive anything
+            log.exception("IP bans: the server's public IP check crashed")
+        if stop.wait(SERVER_IP_TICK_SECONDS):
+            return
+
+
 def start_background():
     global _started
     if _started or not config.BANS_ENABLED:
@@ -126,6 +146,8 @@ def start_background():
     if config.CLOUDFLARE_RANGES_AUTO_UPDATE:
         threading.Thread(target=_ranges_loop, args=(stop,), name="cloudflare-ranges", daemon=True).start()
     threading.Thread(target=_country_loop, args=(stop,), name="country-policy", daemon=True).start()
+    # Also when it is turned off: the first tick removes what it left behind.
+    threading.Thread(target=_server_ip_loop, args=(stop,), name="server-ip", daemon=True).start()
     if lapi.enabled():
         threading.Thread(target=_sync_loop, args=(stop,), name="bans-sync", daemon=True).start()
     return stop

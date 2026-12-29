@@ -68,6 +68,8 @@ services:
       SERVER_URL: http://localhost:8888
       BANS_ENABLED: "true"
       BANS_DIR: /etc/caddy/console
+      # The dev and integration stacks make no outside lookups.
+      BANS_PROTECT_SERVER_IP: "false"
     volumes:
       - ./dev/run:/etc/caddy
       - ./dev/run/backups:/backups
