@@ -30,6 +30,8 @@ services:
       - caddy-logs:/var/log/caddy:ro
       - ./crowdsec/acquis.d/caddy.yaml:/etc/crowdsec/acquis.d/caddy.yaml:ro
       - ./crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml:/etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml:ro
+      - ./crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml:/etc/crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml:ro
+      - ./crowdsec/scenarios/caddy-console-relaxed.yaml:/etc/crowdsec/scenarios/caddy-console-relaxed.yaml:ro
     networks:
       - crowdsec-lapi
       # Hub downloads at start (COLLECTIONS, PARSERS, scenario data files).

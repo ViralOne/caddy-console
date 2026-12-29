@@ -164,9 +164,9 @@ services:
       - -c
       - |
         set -e
-        mkdir -p /etc/crowdsec/acquis.d /etc/crowdsec/parsers/s02-enrich
+        mkdir -p /etc/crowdsec/acquis.d /etc/crowdsec/parsers/s02-enrich /etc/crowdsec/scenarios
         # Remove directories left where these files go (e.g. by an earlier bind mount).
-        for f in /etc/crowdsec/acquis.d/caddy.yaml /etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml; do
+        for f in /etc/crowdsec/acquis.d/caddy.yaml /etc/crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml /etc/crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml /etc/crowdsec/scenarios/caddy-console-relaxed.yaml; do
           if [ -d "$$f" ]; then rm -rf "$$f"; fi
         done
         cat > /etc/crowdsec/acquis.d/caddy.yaml <<'ACQUIS'
@@ -218,6 +218,62 @@ services:
             - "evt.Meta.http_status == '403' && get(evt.Unmarshaled.caddy, 'caddy_console_blocked') != nil"
             - "evt.Meta.http_status == '403' && GetActiveDecisionsCount(evt.Meta.source_ip) > 0"
         PARSER
+        cat > /etc/crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml <<'PARSER'
+        # Per-site sensitivity from Caddy Console (Security > CrowdSec sensitivity).
+        # Sites set to "relaxed" or "off" carry caddy_console_rules in the access log.
+        # http-crawl-non_statics and http-probing only count requests that are not for a
+        # static file, so marking these as static takes them out of those two rules and
+        # no other. "relaxed" lines are counted by scenarios/caddy-console-relaxed.yaml.
+        # The file name sorts after http-logs.yaml, which sets static_ressource.
+        name: caddy-console/caddy-sensitivity
+        description: "Per-site sensitivity of the crawl and probing rules"
+        filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && get(evt.Unmarshaled.caddy, 'caddy_console_rules') in ['relaxed', 'off']"
+        statics:
+          - meta: caddy_console_rules
+            expression: "evt.Parsed.static_ressource == 'false' ? get(evt.Unmarshaled.caddy, 'caddy_console_rules') : 'static'"
+          - parsed: static_ressource
+            value: "true"
+        PARSER
+        cat > /etc/crowdsec/scenarios/caddy-console-relaxed.yaml <<'SCENARIO'
+        # crowdsecurity/http-crawl-non_statics and crowdsecurity/http-probing with five
+        # times the capacity, for sites set to "relaxed" in Caddy Console. They count
+        # the lines parsers/s02-enrich/zz-caddy-console-sensitivity.yaml marked from the
+        # access-log field 'caddy_console_rules'.
+        type: leaky
+        name: caddy-console/http-crawl-relaxed
+        description: "Detect aggressive crawl on a site with relaxed rules"
+        filter: "evt.Meta.caddy_console_rules == 'relaxed' && evt.Parsed.verb in ['GET', 'HEAD']"
+        distinct: "evt.Parsed.file_name"
+        leakspeed: 0.5s
+        capacity: 200
+        cache_size: 5
+        groupby: "evt.Meta.source_ip + '/' + evt.Meta.target_fqdn"
+        blackhole: 1m
+        labels:
+          service: http
+          behavior: "http:crawl"
+          label: "Aggressive Crawl (relaxed)"
+          confidence: 1
+          spoofable: 0
+          remediation: true
+        ---
+        type: leaky
+        name: caddy-console/http-probing-relaxed
+        description: "Detect probing on a site with relaxed rules"
+        filter: "evt.Meta.caddy_console_rules == 'relaxed' && evt.Meta.http_status in ['404', '403', '400']"
+        distinct: "evt.Meta.http_path"
+        leakspeed: 10s
+        capacity: 50
+        groupby: "evt.Meta.source_ip + '/' + evt.Meta.target_fqdn"
+        blackhole: 5m
+        labels:
+          service: http
+          behavior: "http:scan"
+          label: "HTTP Probing (relaxed)"
+          confidence: 1
+          spoofable: 0
+          remediation: true
+        SCENARIO
         exec /bin/bash /docker_start.sh
     security_opt:
       - no-new-privileges:true

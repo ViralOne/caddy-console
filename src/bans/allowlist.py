@@ -11,9 +11,10 @@ import json
 import os
 import uuid
 from dataclasses import asdict, dataclass
+from datetime import timedelta
 
 from ..config import BACKUP_DIR
-from . import addr
+from . import addr, store
 
 PATH = os.path.join(BACKUP_DIR, "allowlist.json")
 VERSION = 1
@@ -22,6 +23,7 @@ NOTE_MAX = 200
 MAX_BYTES = 512 * 1024
 IPV4_MIN_PREFIX = 8
 IPV6_MIN_PREFIX = 32
+DURATIONS = {**{f"{h}h": timedelta(hours=h) for h in (4, 8, 12, 24)}, "never": None}
 
 
 class Corrupt(Exception):
@@ -41,6 +43,7 @@ class Entry:
     note: str
     actor: str
     created_at: str
+    expires_at: object = None        # written only when set, so an older console reads the rest
 
     @property
     def network(self):
@@ -52,13 +55,15 @@ def exists() -> bool:
 
 
 def _entry(doc) -> Entry:
-    if not isinstance(doc, dict) or set(doc) != {"id", "value", "note", "actor", "created_at"}:
+    if not isinstance(doc, dict) or set(doc) - {"expires_at"} != {"id", "value", "note", "actor", "created_at"}:
         raise ValueError("bad entry")
     if not all(isinstance(doc[k], str) for k in doc) or len(doc["note"]) > NOTE_MAX:
         raise ValueError("bad entry")
     net = validate_value(doc["value"])
     if addr.token(net) != doc["value"]:
         raise ValueError("non-canonical value")
+    if "expires_at" in doc:
+        store.parse_iso(doc["expires_at"])
     return Entry(**doc)
 
 
@@ -81,7 +86,7 @@ def load() -> list:
         raise Corrupt("unknown allowlist.json format")
     try:
         entries = [_entry(e) for e in doc["entries"]]
-    except (ValueError, InputError, addr.AddressError) as e:
+    except (ValueError, TypeError, InputError, addr.AddressError) as e:
         raise Corrupt(f"allowlist.json is invalid ({e})") from None
     if len(entries) > MAX_ENTRIES or len({e.value for e in entries}) != len(entries):
         raise Corrupt("allowlist.json is invalid (too many or duplicate entries)")
@@ -95,12 +100,17 @@ def load_or_default() -> list:
         return []
 
 
+def active(entries, now) -> list:
+    """Without the expired ones, which protect nothing even before expire_tick removes them."""
+    return [e for e in entries if e.expires_at is None or store.parse_iso(e.expires_at) > now]
+
+
 def networks(entries) -> list:
     return [e.network for e in entries]
 
 
 def dumps(entries) -> bytes:
-    doc = {"version": VERSION, "entries": [asdict(e) for e in entries]}
+    doc = {"version": VERSION, "entries": [{k: v for k, v in asdict(e).items() if k != "expires_at" or v} for e in entries]}
     return (json.dumps(doc, sort_keys=True, indent=1) + "\n").encode("utf-8")
 
 
@@ -124,12 +134,22 @@ def validate_note(note) -> str:
     return note
 
 
-def add(entries, net, note, actor, now_iso) -> tuple:
+def validate_duration(duration):
+    """A timedelta, or None for an entry that stays until it is removed (the default)."""
+    if duration is None:
+        return None
+    if not isinstance(duration, str) or duration not in DURATIONS:
+        raise InputError("invalid_duration", f"duration must be one of {', '.join(DURATIONS)}.")
+    return DURATIONS[duration]
+
+
+def add(entries, net, note, actor, now_iso, expires_at=None) -> tuple:
     """A new list with the entry appended, or InputError (duplicate, full)."""
     value = addr.token(net)
     if any(e.value == value for e in entries):
         raise InputError("duplicate", f"{value} is already in the never-ban list.", 409)
     if len(entries) >= MAX_ENTRIES:
         raise InputError("allowlist_full", f"The never-ban list holds at most {MAX_ENTRIES} entries.", 409)
-    entry = Entry(id=uuid.uuid4().hex[:16], value=value, note=note, actor=str(actor)[:200], created_at=now_iso)
+    entry = Entry(id=uuid.uuid4().hex[:16], value=value, note=note, actor=str(actor)[:200], created_at=now_iso,
+                  expires_at=expires_at)
     return [*entries, entry], entry

@@ -1,0 +1,14 @@
+# Per-site sensitivity from Caddy Console (Security > CrowdSec sensitivity).
+# Sites set to "relaxed" or "off" carry caddy_console_rules in the access log.
+# http-crawl-non_statics and http-probing only count requests that are not for a
+# static file, so marking these as static takes them out of those two rules and
+# no other. "relaxed" lines are counted by scenarios/caddy-console-relaxed.yaml.
+# The file name sorts after http-logs.yaml, which sets static_ressource.
+name: caddy-console/caddy-sensitivity
+description: "Per-site sensitivity of the crawl and probing rules"
+filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && get(evt.Unmarshaled.caddy, 'caddy_console_rules') in ['relaxed', 'off']"
+statics:
+  - meta: caddy_console_rules
+    expression: "evt.Parsed.static_ressource == 'false' ? get(evt.Unmarshaled.caddy, 'caddy_console_rules') : 'static'"
+  - parsed: static_ressource
+    value: "true"
