@@ -41,24 +41,6 @@ export const SENSITIVITY = [
   { id: 'relaxed', label: 'Relaxed' },
   { id: 'off', label: 'Off' },
 ];
-export const SENSITIVITY_ROWS = [
-  { k: 'Standard', v: 'Ban after 40 different pages (faster than 2 per second) or 10 different errors (faster than 1 every 10 seconds).' },
-  { k: 'Relaxed', v: 'The same rules with 5 times the room: 200 pages or 50 errors.' },
-  { k: 'Off', v: 'These two rules never ban on this site.' },
-];
-
-/** One row per hostname of every site, with its level. A stored host that is gone from Caddy stays, so it can be reset. */
-export function sensitivityRows(sites, levels) {
-  const stored = levels || {};
-  const own = (sites || []).filter(s => !String(s.status || '').startsWith('management'));
-  const hostsOf = (list) => list.flatMap(s => s.hosts || []);
-  const live = hostsOf(own);
-  const covered = hostsOf(own.filter(s => ['crowdsec', 'plugin'].some(n => ENFORCES.includes(s.policies?.[n]?.status))));
-  const note = (host) => (host.includes('*') ? 'Not available for a wildcard: it would also apply to sites with their own name' : !live.includes(host) ? 'Not in Caddy' : covered.includes(host) ? '' : 'No effect until this site imports the CrowdSec ban list');
-  return [...new Set([...live, ...Object.keys(stored)])].sort()
-    .map(host => ({ host, level: stored[host] || 'standard', wildcard: host.includes('*'), note: note(host) }));
-}
-
 const EVIDENCE_BEFORE = 3600;
 const EVIDENCE_AFTER = 300;
 
@@ -169,9 +151,9 @@ export function serverIpText(info) {
   if (info.last_error) {
     return { tone: 'warn', text: ips
       ? `The last check of this server's public IP failed (${info.last_error}). ${ips} stays protected for now.`
-      : `This server's public IP could not be looked up (${info.last_error}), so it is not protected. Add it below.` };
+      : `This server's public IP could not be looked up (${info.last_error}), so it is not protected. Add it here as Never ban.` };
   }
-  const v6 = info.ipv6_missing ? ' No IPv6 address was found: if your devices use IPv6, add their /64 below.' : '';
+  const v6 = info.ipv6_missing ? ' No IPv6 address was found: if your devices use IPv6, add their /64 here as Never ban.' : '';
   return { tone: 'info', text: ips
     ? `This server's public IP (${ips}) is never banned. It is updated automatically when it changes.${v6}`
     : "This server's public IP has not been looked up yet." };
@@ -189,12 +171,21 @@ export function allowlistPayload({ value, note, duration = 'never' } = {}) {
   return { value: v, note: n, duration };
 }
 
-/** Table rows for the operator's never-ban entries, newest first. */
-export function allowlistRows(entries, now = Date.now()) {
-  return [...(entries || [])]
-    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .map(e => ({ id: e.id, value: e.value, note: e.note || '', by: e.actor || 'unknown', created: createdCell(e.created_at, now), expiry: expiryLabel(e.expires_at, now) }));
+/** The two things the IP form can do. Bans default to a day; never-ban entries usually stay. */
+export const IP_ACTIONS = [
+  { id: 'ban', label: 'Ban', duration: '24h', durations: DURATIONS, textLabel: 'Reason (optional)' },
+  { id: 'never', label: 'Never ban', duration: 'never', durations: ALLOW_DURATIONS, textLabel: 'Note (optional)' },
+];
+
+/** Where the IP form posts, and what. Throws with the message to show. */
+export function ipRequest(action, { value, duration, text } = {}) {
+  if (action === 'ban') return { url: '/api/bans', body: banPayload({ value, duration, reason: text }) };
+  if (action === 'never') return { url: '/api/security/allowlist', body: allowlistPayload({ value, duration, note: text }) };
+  throw new Error('Choose an action.');
 }
+
+export const neverBanText = (value, duration) => (duration === 'never' ? `${value} will never be banned.`
+  : `${value} will not be banned for ${ALLOW_DURATIONS.find(d => d.id === duration).label}.`);
 
 /** The tag text on a ban the policy no longer enforces because a protected entry covers it. */
 export const protectedTagText = (category) => (category === 'allowlist' ? 'protected by allowlist' : 'ignored, protected');
@@ -288,28 +279,38 @@ export function capacityText(limits) {
   return `${count(limits?.used)} of ${count(limits?.max_prefixes)} prefixes${parts}`;
 }
 
-/** The IP bans header: "3 active bans · 3 of 10,000 prefixes (manual 1, CrowdSec 2)". */
-export function bansHeader(rows, limits) {
-  const active = rows.filter(r => !r.expired).length;
-  return `${count(active)} active ${active === 1 ? 'ban' : 'bans'} · ${capacityText(limits)}`;
-}
-
 /** One list for every source. `cs` is status.sources.crowdsec (may be absent).
  * CrowdSec rows say whether they still sync; they are never hidden while stored. */
 export function banRows(records, cs) {
   const syncing = !!cs?.enabled;
   return (records || []).filter(r => r.source === 'manual' || r.source === 'crowdsec').map(r => {
-    if (r.source === 'manual') return { ...r, sourceLabel: 'Manual', detail: r.reason || '', by: r.actor || '' };
+    if (r.source === 'manual') return { ...r, sourceLabel: 'Manual ban', detail: r.reason || '', by: r.actor || '' };
     const label = syncing ? (r.origin ? `CrowdSec · ${r.origin}` : 'CrowdSec') : 'CrowdSec (not syncing)';
     return { ...r, sourceLabel: label, notSyncing: !syncing, detail: r.scenario || '', by: r.origin || 'CrowdSec' };
   });
 }
 
-export const BAN_FILTERS = [{ id: 'all', label: 'All' }, { id: 'manual', label: 'Manual' }, { id: 'crowdsec', label: 'CrowdSec' }];
-
-export function filterCounts(rows) {
-  return { all: rows.length, manual: rows.filter(r => r.source === 'manual').length, crowdsec: rows.filter(r => r.source === 'crowdsec').length };
+/** Every address the console knows about: never-ban entries (newest first), then the bans. */
+export function ipRows(records, cs, entries) {
+  const never = [...(entries || [])]
+    .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
+    .map(e => ({ id: `never-${e.id}`, entry_id: e.id, source: 'never', value: e.value, sourceLabel: 'Never ban', detail: e.note || '',
+      by: e.actor || 'unknown', created_at: e.created_at, expires_at: e.expires_at || null }));
+  return [...never, ...banRows(records, cs)];
 }
+
+/** The section's one-line summary: bans, never-ban entries, then the capacity. */
+export function ipHeader(rows, limits) {
+  const never = rows.filter(r => r.source === 'never').length;
+  const active = rows.filter(r => r.source !== 'never' && !r.expired).length;
+  return [`${count(active)} active ${active === 1 ? 'ban' : 'bans'}`, never > 0 && `${count(never)} never banned`, capacityText(limits)].filter(Boolean).join(' · ');
+}
+
+export const IP_FILTERS = [
+  { id: 'all', label: 'All' }, { id: 'manual', label: 'Manual bans' }, { id: 'crowdsec', label: 'CrowdSec bans' }, { id: 'never', label: 'Never ban' },
+];
+
+export const filterCounts = (rows) => Object.fromEntries(IP_FILTERS.map(f => [f.id, filterRows(rows, f.id).length]));
 
 export const filterRows = (rows, f) => (f === 'all' || !f ? rows : rows.filter(r => r.source === f));
 
@@ -325,9 +326,9 @@ export function crowdsecRowAction(row, cs) {
 export const CROWDSEC_WRITE_HINT = 'Add CrowdSec machine credentials to unban here.';
 
 const SITE = {
-  enforced: ['Protected', 'ok'],
-  enforced_pre_handler: ['Protected, pre-handler present', 'warn'],
-  imported_empty: ['Imported, no active bans', 'ok'],
+  enforced: ['Enforced', 'ok'],
+  enforced_pre_handler: ['Enforced', 'warn'],
+  imported_empty: ['Enforced', 'ok'],
   not_imported: ['Not enforced', 'none'],
   not_loaded: ['Not loaded yet', 'none'],
   caddy_unreachable: ['Unknown while Caddy is unreachable', 'warn'],
@@ -337,16 +338,22 @@ const SITE = {
   plugin_unprotected: ['Plugin runs without the protected ranges', 'crit'],
 };
 
-const COUNTRY_SITE = {
-  imported_empty: ['Imported, country policy off', 'ok'],
-  enforced: ['Countries enforced', 'ok'],
-  enforced_pre_handler: ['Countries enforced, pre-handler present', 'warn'],
+// What the row shows under the label when the full detail would be too long or is not a problem.
+const SITE_NOTES = {
+  enforced: '', not_imported: '', management: '',
+  imported_empty: 'No active bans',
+  enforced_pre_handler: 'It may redirect or ask for sign-in before the ban check.',
+  caddy_unreachable: 'The admin API did not answer.',
 };
 
+/** `label` with its `tone`, the short `note` to show under it, and the full `detail`. */
 export function siteStatus(site, source = 'manual') {
-  const [label, tone] = source === 'country' && COUNTRY_SITE[site.status] ? COUNTRY_SITE[site.status] : SITE[site.status] || ['Unknown', 'warn'];
+  let [label, tone] = SITE[site.status] || ['Unknown', 'warn'];
+  if (source === 'country' && site.status === 'imported_empty') label = 'Imported, policy off';
+  const before = (site.pre_handlers || []).join(', ');
+  if (site.status === 'enforced_pre_handler' && before) label = `Enforced after ${before}`;
   const detail = {
-    enforced_pre_handler: `These run before the ban check: ${(site.pre_handlers || []).join(', ')}. They do not serve the application, but they may redirect or contact an auth service first.`,
+    enforced_pre_handler: `These run before the ban check: ${before}. They do not serve the application, but they may redirect or contact an auth service first.`,
     not_imported: source === 'country' ? 'This site does not import the country policy.' : 'This site does not import the ban list.',
     not_loaded: 'Save & Reload to load this site into Caddy.',
     caddy_unreachable: 'The Caddy admin API did not answer, so whether this site enforces the ban list cannot be checked. The import line on disk is shown as it is.',
@@ -354,7 +361,8 @@ export function siteStatus(site, source = 'manual') {
     management_imported: 'A ban that matches your address would block the console itself. Remove the import line from this site in the editor, then Save & Reload.',
     plugin_unprotected: 'The crowdsec handler runs here without import protect_crowdsec, so private, Docker and BANS_NEVER addresses reach the plugin. Replace the crowdsec line with import protect_crowdsec, then Save & Reload.',
   }[site.status] || site.detail || '';
-  return { label, tone, detail };
+  const note = source === 'country' && site.status === 'imported_empty' ? '' : SITE_NOTES[site.status] ?? detail;
+  return { label, tone, detail, note };
 }
 
 export function siteActions(site) {
@@ -363,7 +371,7 @@ export function siteActions(site) {
   return site.source === 'external' ? ['copy'] : ['insert', 'copy'];
 }
 
-const ENFORCES = ['enforced', 'enforced_pre_handler', 'imported_empty'];
+export const ENFORCES = ['enforced', 'enforced_pre_handler', 'imported_empty'];
 
 export function pluginState(p) {
   if (!p?.enabled) return null;
@@ -378,18 +386,6 @@ export function pluginState(p) {
   if (p.app.key_form === 'placeholder') return { tone: 'warn', title: 'Bouncer key placeholder does not match this deployment', detail: `Caddy uses ${p.app.key_placeholder}; this deployment expects ${p.placeholder}.` };
   if (!p.app.streaming) return { tone: 'warn', title: 'Live mode: every request asks CrowdSec', detail: 'Remove disable_streaming from the crowdsec global options.' };
   return { tone: 'ok', title: `Near-real-time without reload, polling every ${p.app.ticker_interval || p.ticker_interval}`, detail: '' };
-}
-
-export function crowdsecPath(site) {
-  const pol = site?.policies || {};
-  if (!pol.plugin) return null;
-  if (pol.plugin.status === 'plugin_unprotected') return { text: 'CrowdSec decisions: plugin without the protected ranges', tone: 'crit' };
-  const file = ENFORCES.includes(pol.crowdsec?.status);
-  const plug = ENFORCES.includes(pol.plugin.status);
-  if (file && plug) return { text: 'CrowdSec decisions: file sync and plugin (redundant, both enforce)', tone: 'warn' };
-  if (plug) return { text: 'CrowdSec decisions: plugin', tone: 'ok' };
-  if (file) return { text: 'CrowdSec decisions: file sync', tone: 'ok' };
-  return { text: 'CrowdSec decisions: not enforced', tone: 'none' };
 }
 
 export function pluginSiteActions(policy, site, plugin) {

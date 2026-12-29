@@ -652,22 +652,32 @@ details.raw[open]{flex-basis:100%}
 .codeline-k{color:var(--ink-3);min-width:200px}
 .codeline code{padding:2px 6px;border-radius:4px;background:var(--bg-3);color:var(--ink);overflow-wrap:anywhere}
 .empty{display:flex;align-items:center;gap:8px;margin:0;padding:12px 0;color:var(--ink-3);font-size:var(--t-sm)}
-/* Sites: host on the left, one compact line per policy on the right. */
-.ss-hd,.ss{display:grid;grid-template-columns:minmax(160px,240px) minmax(0,1fr);gap:4px 16px}
-.ss-hd{padding:8px 0;border-bottom:1px solid var(--line);font-size:var(--t-xs);font-weight:550;color:var(--ink-3)}
-.ss-list{list-style:none;margin:0;padding:0}
-.ss{padding:11px 0;border-bottom:1px solid var(--line)}
-.ss:last-child{border-bottom:0}
-.ss.is-crit{margin:0 -12px;padding:11px 12px;background:var(--crit-soft)}
-.ss-host{display:flex;flex-direction:column;gap:2px;min-width:0}
-.ss-host .mono{font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
-.ss-line{font-size:var(--t-xs);color:var(--ink-3)}
-.ss-pols{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;min-width:0}
-.ss-pol{display:grid;grid-template-columns:7.5rem minmax(8rem,13rem) minmax(0,1fr) auto;align-items:baseline;gap:2px 14px;font-size:var(--t-sm);min-width:0}
-.ss-pols.single .ss-pol{grid-template-columns:minmax(8rem,13rem) minmax(0,1fr) auto}
-.ss-src{color:var(--ink-2)}
-.ss-pol .sec-detail{min-width:0}
-.ss-pol .acts{margin:0;gap:6px;flex-wrap:nowrap;justify-content:flex-end}
+/* Sites: one row per site block, a column per policy, the level at the end.
+   One <tbody> per block, so hostnames of a block stay together. */
+.sst-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin:0 0 6px}
+.sst-bar .chip-n{color:var(--ink-3)}
+.sst-find{width:240px}
+.sst{width:100%;table-layout:fixed;border-collapse:collapse}
+.sst td{font-size:var(--t-sm);height:54px;padding-top:7px;padding-bottom:7px}
+.sst th:last-child,.sst td:last-child{padding-right:0}
+.sst .sst-h{width:28%} .sst .sst-l{width:190px}
+.sst td,.sst tr:last-child td{border-bottom:0}
+.sst tbody+tbody td[rowspan],.sst tbody+tbody tr:first-child td{border-top:1px solid var(--line)}
+.sst .is-crit td{background:var(--crit-soft)}
+.sst-host .mono{font-size:13.5px;font-weight:500;overflow-wrap:anywhere}
+.sst-note{display:block;margin-top:1px;font-size:var(--t-xs);color:var(--ink-3);overflow-wrap:anywhere}
+.sst-cell{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.sst .inp{height:30px}
+.disclose-b{padding:6px 0 12px}
+.disclose-b .codelines{margin:0}
+.sst-levels th[scope="row"]{font-size:var(--t-sm);font-weight:400;color:var(--ink)}
+.sst-levels td{font-size:var(--t-sm);font-weight:600}
+.sst-levels tr:last-child th[scope="row"]{border-bottom:0}
+.sst+.disclose,.empty+.disclose{margin-top:20px}
+/* IP form: Ban or Never ban. The button keeps its width, so switching moves nothing. */
+.ip-act{flex:none}
+.ip-act .seg{height:34px}
+.ip-go{min-width:112px;justify-content:center}
 /* Disclosure: a one-line summary that opens into the full list. */
 .disclose summary{display:flex;align-items:center;gap:10px;padding:10px 0;cursor:pointer;list-style:none;font-size:var(--t-sm);border-bottom:1px solid var(--line)}
 .disclose summary::-webkit-details-marker{display:none}
@@ -688,30 +698,30 @@ details.raw[open]{flex-basis:100%}
 .cty-none{margin:0;color:var(--ink-3);font-size:var(--t-sm)}
 .sec .foot{flex-wrap:wrap;gap:4px 12px}
 @media (max-width:1024px){
-  .ss-hd,.ss{grid-template-columns:minmax(150px,200px) minmax(0,1fr)}
-  /* The row actions move under the status instead of squeezing the detail. */
-  .ss-pol{grid-template-columns:7.5rem minmax(8rem,13rem) minmax(0,1fr)}
-  .ss-pols.single .ss-pol{grid-template-columns:minmax(8rem,13rem) minmax(0,1fr)}
-  .ss-pol .acts{grid-column:2/-1;justify-content:flex-start;margin-top:2px}
-  .ss-pols.single .ss-pol .acts{grid-column:1/-1}
-  .ss-pol .acts:empty{display:none}
   .kv>div{grid-template-columns:160px minmax(0,1fr)}
 }
 @media (max-width:720px){
-  .ss-hd{display:none}
-  .ss{grid-template-columns:minmax(0,1fr);padding:14px 0}
-  .ss.is-crit{padding:14px 12px}
-  .ss-pol,.ss-pols.single .ss-pol{display:flex;flex-wrap:wrap;gap:2px 12px}
-  .ss-src{flex:0 0 7rem;font-size:var(--t-xs);color:var(--ink-3)}
-  .ss-pol .mk{flex:1 1 0}
-  .ss-pol .sec-detail{flex-basis:100%}
-  .ss-pol .acts{flex-basis:100%;flex-wrap:wrap;justify-content:flex-start;margin-top:4px}
-  .ss-pol .acts:empty,.ss-pol .sec-detail:empty{display:none}
   .kv>div{grid-template-columns:minmax(0,1fr);gap:2px}
   .codeline-k{min-width:0;flex-basis:100%}
   .sec-form .field,.sec-form .field.grow,.sec-form .field.narrow{flex:1 1 100%}
   .sec-form>.btn{flex:1 1 100%;justify-content:center}
   .sec-figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ip-act .seg button{flex:1;justify-content:center}
+  .sst-find{width:100%}
+  .sst-bar .seg{max-width:100%;overflow-x:auto}
+  .sst-bar .seg button{white-space:nowrap}
+  .sst,.sst tbody{display:block}
+  .sst thead{display:none}
+  .sst tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;padding:12px 0}
+  .sst tbody{border-bottom:1px solid var(--line)}
+  .sst tbody:last-child{border-bottom:0}
+  .sst .sst-join{padding-bottom:0}
+  .sst tbody tr td{display:block;height:auto;padding:0;border:0!important}
+  .sst .sst-host,.sst .sst-lvl,.sst .sst-wide{grid-column:1/-1}
+  .sst .is-crit{margin:0 -12px;padding:12px;background:var(--crit-soft)}
+  .sst .is-crit td{background:none}
+  .sst td[data-label]::before{content:attr(data-label);display:block;margin-bottom:2px;font-size:11px;color:var(--ink-3)}
+  .sst-cell{flex-direction:column;align-items:flex-start}
   /* Tables become stacked rows, as the Dashboard's Sites table. */
   .sec-tbl,.sec-tbl tbody{display:block;width:100%}
   .sec-tbl thead{display:none}
@@ -720,6 +730,9 @@ details.raw[open]{flex-basis:100%}
   .sec-tbl td{display:block;padding:0!important;border:0!important;min-width:0}
   .sec-tbl td.c-addr{overflow-wrap:anywhere}
   .sec-tbl td.c-act{grid-column:2/3;grid-row:1;text-align:right}
+  .sec-tbl.ip-tbl td.c-addr{grid-column:1/-1}
+  .sec-tbl.ip-tbl td.c-act{grid-column:1/-1;grid-row:auto;order:10;text-align:left}
+  .ip-tbl .btn-quiet{padding-left:0}
   .sec-tbl td.c-reason{grid-column:1/-1;max-width:none;order:9}
   .sec-tbl td.is-empty{display:none}
   .sec-tbl tr{gap:6px 12px;padding:12px 0}
