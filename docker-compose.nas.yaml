@@ -40,7 +40,7 @@ services:
       retries: 3
 
   caddy-editor:
-    image: ghcr.io/viralone/caddy-console:sha-5f4f5f6
+    image: ghcr.io/viralone/caddy-console:sha-2b58bc3
     restart: unless-stopped
     user: "0:0"
     read_only: true
