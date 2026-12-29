@@ -884,12 +884,14 @@ def _store_server_ip(addresses):
     return None if outcome.ok else outcome.message
 
 
-def _confirmed(meta, family, now):
-    """When this address was last confirmed; unknown or in the future counts from now."""
+def _still_confirmed(meta, family, address, now) -> bool:
+    """A lookup named exactly this address within SERVER_IP_MAX_AGE. No record,
+    or one about another address, does not count."""
     try:
-        return min(store.parse_iso(meta["confirmed"][family]), now)
+        seen = meta["confirmed"][family]
+        return seen["address"] == address and timedelta(0) <= now - store.parse_iso(seen["at"]) < SERVER_IP_MAX_AGE
     except (KeyError, TypeError, ValueError):
-        return now
+        return False
 
 
 def server_ip_tick(session=None, now=None) -> str:
@@ -913,16 +915,17 @@ def server_ip_tick(session=None, now=None) -> str:
         for family in serverip.FAMILIES:
             try:
                 found[family] = serverip.fetch(session, family)
-                confirmed[family] = store.iso(now)
+                confirmed[family] = {"address": found[family], "at": store.iso(now)}
             except serverip.LookupFailed as e:
                 errors[family] = str(e)
-                since = _confirmed(meta, family, now)
-                if stored[family] and now - since < SERVER_IP_MAX_AGE:
-                    found[family], confirmed[family] = stored[family], store.iso(since)
+                if stored[family] and _still_confirmed(meta, family, stored[family], now):
+                    found[family], confirmed[family] = stored[family], meta["confirmed"][family]
         # A family this server simply does not have is not a failure.
         error = "; ".join(e for f, e in errors.items() if stored[f] or len(errors) == len(serverip.FAMILIES)) or None
         changed = found != stored
         failed = _store_server_ip(found) if changed else None
+        if failed:                          # the old addresses are still the stored ones
+            confirmed = meta.get("confirmed")
         doc = {"checked_at": store.iso(store.utc_now()), "confirmed": confirmed, "last_error": (failed or error or "")[:300] or None}
         try:
             fsio.atomic_write(SERVER_IP_CHECK_PATH, json.dumps(doc, sort_keys=True).encode(), 0o600)
