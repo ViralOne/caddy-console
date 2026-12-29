@@ -52,7 +52,7 @@ do nothing, or block the wrong people:
 - **Behind Cloudflare Tunnel (or another proxy) without `trusted_proxies`**,
   every request comes from the private address of `cloudflared` or the proxy.
   Private ranges are never banned, so no ban ever matches, even though Security
-  can still show the site as Protected: the ban check is in place, it just never
+  can still show the site as Enforced: the ban check is in place, it just never
   sees a public address.
 - **With proxied DNS (the orange cloud) without that setup**, the public
   addresses Explore shows are Cloudflare edge addresses, not visitors. Banning
@@ -83,12 +83,14 @@ background job, no Security view.
 
 ## Which sites are protected
 
-Security proves enforcement from Caddy's running configuration, per site:
+**Security > Sites** has one row per site, with a column for each policy, proven
+from Caddy's running configuration. **Not fully enforced** lists the sites that
+miss a ban list; **Add import** opens the editor with the line in place.
 
 | State | Meaning |
 |---|---|
-| Protected | The ban check runs before anything that serves the site. |
-| Protected, pre-handler present | `redir`, `rewrite`, `basic_auth`, `forward_auth` or `request_header` run first. They never serve the application, but a banned client may get a redirect or a 401 instead of a 403, and an auth service is contacted. |
+| Enforced | The ban check runs before anything that serves the site. |
+| Enforced after `redir`, … | `redir`, `rewrite`, `basic_auth`, `forward_auth` or `request_header` run first. They never serve the application, but a banned client may get a redirect or a 401 instead of a 403, and an auth service is contacted. |
 | Enforcement not verified | Something that can answer the request runs first (`invoke`, a custom global `order`, an unknown handler, or a `handle` placed above the import). Move the import up, or use the strict layout. |
 | Not enforced | The site does not import the file. |
 | Console site, never banned | The console's own hostname (`SERVER_URL`) or a site block marked `# caddy-console: management`. Never offered the import. |
@@ -127,9 +129,9 @@ The console verifies your address only from the TCP connection. Behind
 Cloudflare Tunnel or a front proxy that is a private Docker address, so the
 console cannot see your real address. If you connect from the same network as
 the server, its [public IP](#this-servers-own-public-ip) is already covered;
-**put any other stable address you use in `BANS_NEVER`** (or add it under **Never ban** in Security).
+**put any other stable address you use in `BANS_NEVER`** (or add it in Security with the action **Never ban**).
 
-**Never ban** in Security (or "Never ban this IP" in the Explore IP popover) manages a list in `BACKUP_DIR/allowlist.json` (at most 500 IPs/CIDRs, no wider than `/8` or `/32` for IPv6; `GET`/`POST /api/security/allowlist`, `DELETE /api/security/allowlist/<id>`).
+The action **Never ban** under **Security > IP addresses** (or "Never ban this IP" in the Explore IP popover) manages a list in `BACKUP_DIR/allowlist.json` (at most 500 IPs/CIDRs, no wider than `/8` or `/32` for IPv6; `GET`/`POST /api/security/allowlist`, `DELETE /api/security/allowlist/<id>`).
 An entry lasts 4, 8, 12 or 24 hours, or never expires (`duration`: `4h`, `8h`, `12h`, `24h`, `never`; default `never`). Expired entries are removed within a minute, and bans covering them apply again.
 Each change regenerates every policy that repeats the exclusion (manual, CrowdSec, plugin route, country policy) in one transaction and one reload; new bans and CrowdSec decisions overlapping an entry are refused, and existing bans it covers are marked "protected by allowlist" and stop being enforced.
 Entries overlapping the Cloudflare edge are accepted but never rendered into an exclusion. A corrupt `allowlist.json` keeps the last generated policies and pauses every policy change until you fix or remove it.
@@ -152,7 +154,7 @@ that address would lock you out, so it is always protected.
   connection has its own address in it. The console can only learn it when its
   container has IPv6, and Docker networks have none by default. In the Cloudflare
   profiles, where visitors keep their IPv6 address, Security says so: add your
-  `/64` under **Never ban**.
+  `/64` with **Never ban**.
 - Private, Cloudflare edge and WARP addresses are never accepted.
 
 Everyone who shares that address is exempt too: every device on your network, and
@@ -411,7 +413,8 @@ CrowdSec container.
 
 ### CrowdSec sensitivity per site
 
-Two rules also ban ordinary visitors of busy apps. Security sets them per site:
+Two rules also ban ordinary visitors of busy apps. The last
+column of **Security > Sites** sets them per hostname:
 
 | Level | Many pages (`http-crawl-non_statics`) | Many errors (`http-probing`) |
 |---|---|---|
@@ -426,12 +429,13 @@ on at every level. A wildcard site (`*.example.com`) keeps the standard rules. T
 `crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml` and
 `crowdsec/scenarios/caddy-console-relaxed.yaml`. The NAS stack files and the
 overlay include them; recreate the CrowdSec container after upgrading. Without
-them every site keeps the standard rules. The levels are stored in
+them every site keeps the standard rules. The level can be set once the site has
+that import; before it, the column says **Needs CrowdSec bans**. The levels are stored in
 `BACKUP_DIR/detection.json` (`PUT /api/security/detection`).
 
 ### Why was an address banned?
 
-Each CrowdSec row in **IP bans** says what its rule counts, and **Show requests**
+Each CrowdSec row in **IP addresses** says what its rule counts, and **Show requests**
 opens Explore with that address in the hour before the ban. The console learns
 of a decision when it syncs, so the ban itself can be up to a minute older.
 
@@ -777,9 +781,9 @@ Each site picks its CrowdSec path by what it imports:
 | `bans-manual*.caddy` and `import protect_crowdsec` | File | Plugin |
 | `bans-manual*.caddy` only | File | None |
 
-Security shows the path on each site. A site that has both CrowdSec imports
-shows **file sync and plugin (redundant, both enforce)**: nothing is lost, but
-one of them is unnecessary. A site where the global app exists but the site has
+The **CrowdSec bans** column says which path enforces. A site that has both
+CrowdSec imports shows **Enforced twice**: nothing is lost, but one of them is
+unnecessary. A site where the global app exists but the site has
 no handler is not counted as protected.
 
 ### Outages and limits

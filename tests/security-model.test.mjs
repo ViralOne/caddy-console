@@ -77,7 +77,7 @@ check('overall state, worst first', () => {
 });
 check('pre-handler sites name what runs first', () => {
   const s = M.siteStatus(site('enforced_pre_handler', { pre_handlers: ['redir', 'basic_auth'] }));
-  assert.equal(s.label, 'Protected, pre-handler present');
+  assert.equal(s.label, 'Enforced after redir, basic_auth');
   assert.match(s.detail, /redir, basic_auth/);
 });
 check('site actions: external is copy only, enforced and console sites get none', () => {
@@ -274,15 +274,6 @@ check('plugin health wording, worst problem first', () => {
   assert.equal(M.pluginState({ ...PLUG, definition: { ...PLUG.definition, hold: true, hold_reason: 'differs' } }).title, 'Protected route differs from state');
   assert.equal(M.pluginState({ ...PLUG, app: { ...PLUG.app, streaming: false } }).tone, 'warn');
 });
-const pol = (crowdsec, plugin) => ({ policies: { manual: { status: 'enforced' }, crowdsec: { status: crowdsec }, plugin: { status: plugin } } });
-check('each site says which path CrowdSec decisions take', () => {
-  assert.deepEqual(M.crowdsecPath(pol('enforced', 'not_imported')), { text: 'CrowdSec decisions: file sync', tone: 'ok' });
-  assert.deepEqual(M.crowdsecPath(pol('imported_empty', 'enforced')), { text: 'CrowdSec decisions: file sync and plugin (redundant, both enforce)', tone: 'warn' });
-  assert.deepEqual(M.crowdsecPath(pol('not_imported', 'enforced')), { text: 'CrowdSec decisions: plugin', tone: 'ok' });
-  assert.deepEqual(M.crowdsecPath(pol('not_imported', 'not_imported')), { text: 'CrowdSec decisions: not enforced', tone: 'none' });
-  assert.deepEqual(M.crowdsecPath(pol('not_imported', 'plugin_unprotected')), { text: 'CrowdSec decisions: plugin without the protected ranges', tone: 'crit' });
-  assert.equal(M.crowdsecPath({ policies: { manual: {} } }), null, 'no plugin rows: nothing to say');
-});
 check('a bare crowdsec handler is critical and offers no insert', () => {
   const s = M.siteStatus({ status: 'plugin_unprotected', detail: 'x' });
   assert.deepEqual([s.label, s.tone], ['Plugin runs without the protected ranges', 'crit']);
@@ -393,9 +384,9 @@ check('country state: off, unconfirmed Cloudflare, live mismatch, healthy', () =
   assert.equal(M.countryState({ ...base, corrupt: 'bad json' }).tone, 'crit');
 });
 check('country rows have their own labels and never count as ban enforcement', () => {
-  assert.equal(M.siteStatus({ status: 'enforced' }, 'country').label, 'Countries enforced');
-  assert.equal(M.siteStatus({ status: 'imported_empty' }, 'country').label, 'Imported, country policy off');
-  assert.equal(M.siteStatus({ status: 'imported_empty' }).label, 'Imported, no active bans');
+  assert.equal(M.siteStatus({ status: 'enforced' }, 'country').label, 'Enforced');
+  assert.equal(M.siteStatus({ status: 'imported_empty' }, 'country').label, 'Imported, policy off');
+  assert.match(M.siteStatus({ status: 'imported_empty' }).detail, /No bans are active/);
   assert.match(M.siteStatus({ status: 'not_imported' }, 'country').detail, /country policy/);
   const only = { available: true, caddy: { reachable: true }, sources: {}, sites: [{ policies: { manual: { status: 'not_imported' }, country: { status: 'enforced' } } }] };
   assert.equal(M.overallState(only, 0).title, 'No site imports the ban list');
@@ -407,12 +398,12 @@ check('merged IP bans list: sources, filter counts, header', () => {
     { id: 'crowdsec-6', source: 'crowdsec', source_id: '6', value: '198.51.100.5', origin: 'crowdsec', scenario: 'http-probing', expired: true },
   ];
   const rows = M.banRows(recs, { enabled: true, write_configured: false });
-  assert.deepEqual(rows.map(r => r.sourceLabel), ['Manual', 'CrowdSec · cscli', 'CrowdSec · crowdsec']);
+  assert.deepEqual(rows.map(r => r.sourceLabel), ['Manual ban', 'CrowdSec · cscli', 'CrowdSec · crowdsec']);
   assert.deepEqual(rows.map(r => r.detail), ['scan', 'manual ban', 'http-probing']);
-  assert.deepEqual(M.filterCounts(rows), { all: 3, manual: 1, crowdsec: 2 });
+  assert.deepEqual(M.filterCounts(rows), { all: 3, manual: 1, crowdsec: 2, never: 0 });
   assert.deepEqual(M.filterRows(rows, 'crowdsec').map(r => r.id), ['crowdsec-5', 'crowdsec-6']);
   assert.equal(M.filterRows(rows, 'all').length, 3);
-  assert.equal(M.bansHeader(rows, { used: 3, max_prefixes: 10000, by_source: { manual: 1, crowdsec: 2 } }),
+  assert.equal(M.ipHeader(rows, { used: 3, max_prefixes: 10000, by_source: { manual: 1, crowdsec: 2 } }),
     '2 active bans · 3 of 10,000 prefixes (manual 1, CrowdSec 2)');
   assert.deepEqual(M.crowdsecRowAction(rows[1], { enabled: true }), { kind: 'copy', cmd: 'cscli decisions delete --id 5' });
   assert.deepEqual(M.crowdsecRowAction(rows[1], { enabled: true, write_configured: true }), { kind: 'unban' });
@@ -437,11 +428,11 @@ check('serverIpText says what is protected, what failed and nothing when off', (
   assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], last_error: 'timed out' }),
     { tone: 'warn', text: "The last check of this server's public IP failed (timed out). 198.51.100.7 stays protected for now." });
   assert.deepEqual(M.serverIpText({ enabled: true, addresses: [], last_error: 'timed out' }),
-    { tone: 'warn', text: "This server's public IP could not be looked up (timed out), so it is not protected. Add it below." });
+    { tone: 'warn', text: "This server's public IP could not be looked up (timed out), so it is not protected. Add it here as Never ban." });
   assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], unprotected: ['198.51.100.8'], last_error: 'Caddy is down' }),
     { tone: 'warn', text: "This server's public IP is now 198.51.100.8, but saving it failed (Caddy is down), so it is not protected yet. The console retries every minute." });
   assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], ipv6_missing: true, last_error: null }),
-    { tone: 'info', text: "This server's public IP (198.51.100.7) is never banned. It is updated automatically when it changes. No IPv6 address was found: if your devices use IPv6, add their /64 below." });
+    { tone: 'info', text: "This server's public IP (198.51.100.7) is never banned. It is updated automatically when it changes. No IPv6 address was found: if your devices use IPv6, add their /64 here as Never ban." });
   assert.equal(M.protectedLabel('server'), "this server's public IP");
 });
 check('allowlistPayload trims, requires a single value and caps the note', () => {
@@ -461,22 +452,29 @@ check('evidenceUrl opens the hour before a ban, for single addresses only', () =
   assert.equal(M.evidenceUrl({ value: '203.0.113.0/24', created_at: '2026-01-01T12:00:00Z' }), '');
   assert.equal(M.evidenceUrl({ value: '203.0.113.9', created_at: 'x' }), '');
 });
-check('sensitivityRows lists each host once, skips the console and keeps stored ones', () => {
-  assert.deepEqual(M.sensitivityRows([{ hosts: ['b.com'] }, { hosts: ['a.com'], policies: { crowdsec: { status: 'enforced' } } }, { hosts: ['console.com'], status: 'management' }], { 'a.com': 'off', 'old.com': 'relaxed' }),
-    [{ host: 'a.com', level: 'off', wildcard: false, note: '' }, { host: 'b.com', level: 'standard', wildcard: false, note: 'No effect until this site imports the CrowdSec ban list' }, { host: 'old.com', level: 'relaxed', wildcard: false, note: 'Not in Caddy' }]);
-  assert.deepEqual(M.sensitivityRows([{ hosts: ['*.a.com'], policies: { crowdsec: { status: 'enforced' } } }], {}),
-    [{ host: '*.a.com', level: 'standard', wildcard: true, note: 'Not available for a wildcard: it would also apply to sites with their own name' }]);
+check('ruleText says what a known rule counts, and nothing for others', () => {
   assert.match(M.ruleText('crowdsecurity/http-probing'), /More than 10/);
   assert.equal(M.ruleText('constructor'), '');
 });
-check('allowlistRows sorts newest first and fills defaults', () => {
-  const rows = M.allowlistRows([
+check('ipRows puts never-ban entries, newest first, in the same list as the bans', () => {
+  const rows = M.ipRows([{ id: 'm', source: 'manual', value: '203.0.113.7', reason: 'x', actor: 'me' }], { enabled: true }, [
     { id: 'a', value: '1.2.3.4', note: '', actor: 'x@example.com', created_at: '2026-01-01T00:00:00Z' },
-    { id: 'b', value: '10.0.0.0/8', created_at: '2026-02-01T00:00:00Z' },
-  ], Date.parse('2026-03-01T00:00:00Z'));
-  assert.deepEqual(rows.map(r => [r.id, r.note, r.by]), [['b', '', 'unknown'], ['a', '', 'x@example.com']]);
-  assert.ok(rows[0].created.text && rows[0].created.title);
-  assert.deepEqual(M.allowlistRows(undefined), []);
+    { id: 'b', value: '10.0.0.0/8', note: 'lab', created_at: '2026-02-01T00:00:00Z', expires_at: '2026-02-01T08:00:00Z' },
+  ]);
+  assert.deepEqual(rows.map(r => [r.id, r.source, r.sourceLabel, r.detail, r.by]), [
+    ['never-b', 'never', 'Never ban', 'lab', 'unknown'], ['never-a', 'never', 'Never ban', '', 'x@example.com'], ['m', 'manual', 'Manual ban', 'x', 'me']]);
+  assert.deepEqual([rows[0].entry_id, rows[0].expires_at], ['b', '2026-02-01T08:00:00Z']);
+  assert.deepEqual(M.filterCounts(rows), { all: 3, manual: 1, crowdsec: 0, never: 2 });
+  assert.equal(M.filterRows(rows, 'never').length, 2);
+  assert.equal(M.ipHeader(rows, { used: 1, max_prefixes: 10000 }).split(' · ').slice(0, 2).join(), '1 active ban,2 never banned');
+  assert.deepEqual(M.ipRows(undefined, null, undefined), []);
+});
+check('one form for both lists: each action has its own durations, payload and endpoint', () => {
+  assert.deepEqual(M.IP_ACTIONS.map(a => [a.id, a.label, a.duration]), [['ban', 'Ban', '24h'], ['never', 'Never ban', 'never']]);
+  assert.deepEqual(M.ipRequest('ban', { value: ' 203.0.113.7 ', duration: '4h', text: 'r' }), { url: '/api/bans', body: { value: '203.0.113.7', duration: '4h', reason: 'r' } });
+  assert.deepEqual(M.ipRequest('never', { value: '198.51.100.7', duration: '8h', text: 'n' }), { url: '/api/security/allowlist', body: { value: '198.51.100.7', note: 'n', duration: '8h' } });
+  assert.throws(() => M.ipRequest('ban', { value: '203.0.113.7', duration: 'never', text: '' }), /duration/);
+  assert.throws(() => M.ipRequest('other', { value: '1.2.3.4' }), /action/);
 });
 check('allowlist protection: tag text, label and popover action', () => {
   assert.equal(M.protectedTagText('allowlist'), 'protected by allowlist');

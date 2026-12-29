@@ -1,4 +1,4 @@
-// Security view at /security: manual IP bans, where they are enforced, and
+// Security view at /security: IP bans and never-ban addresses, where they are enforced, and
 // recovery. Laid out like the Dashboard: a verdict, a row of figures, then
 // sections separated by whitespace and hairlines. Wording lives in
 // security-model.js, the shared pieces in security-ui.js. Every string that
@@ -6,7 +6,6 @@
 import { h, htm, render, useEffect, useState } from '../explore-vendor.js';
 import { Icon } from './icons.js';
 import { absoluteTime } from './format.js';
-import { unbanRecords } from './ban-dialog.js';
 import { confirmDialog } from './ui/dialog.js';
 import { toast } from './ui/toast.js';
 import { requestJson as call } from './security-api.js';
@@ -14,12 +13,11 @@ import { CrowdSecSection } from './security-crowdsec.js';
 import { PluginSection } from './security-plugin.js';
 import { ClientIpSection } from './security-client-ip.js';
 import { CountrySection } from './security-country.js';
-import { AllowlistSection } from './security-allowlist.js';
-import { SensitivitySection } from './security-sensitivity.js';
-import { Alert, CodeLine, Empty, Field, KV, Mark, SectionHead, Select } from './security-ui.js';
+import { IpSection } from './security-ips.js';
+import { SitesSection } from './security-sites.js';
+import { Empty, Mark, SectionHead } from './security-ui.js';
 import {
-  BAN_FILTERS, CROWDSEC_WRITE_HINT, DURATIONS, SOURCE_LABELS, banPayload, banRows, bansHeader, count, crowdsecRowAction, filterCounts, filterRows, clientIpState, createdCell, crowdsecPath, crowdsecState, errorMessage, evidenceUrl, expiryLabel, ruleText,
-  outcomeText, overallState, staleNotice, HOST_RECOVERY_URL, pluginSiteActions, protectedLabel, protectedTagText, recoveryActionLabel, siteActions, siteStatus,
+  HOST_RECOVERY_URL, SOURCE_LABELS, clientIpState, count, crowdsecState, errorMessage, overallState, recoveryActionLabel, staleNotice,
 } from './security-model.js';
 
 const html = htm.bind(h);
@@ -80,174 +78,6 @@ function Figures({ status, manualCount, crowdsecCount }) {
           : f.sub && html`<span class="sub">${f.sub}</span>`}
       </a>`)}
     </div>`;
-}
-
-function AddBan({ onDone }) {
-  const [value, setValue] = useState('');
-  const [duration, setDuration] = useState('24h');
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const submit = async (e) => {
-    e.preventDefault();
-    let payload;
-    try { payload = banPayload({ value, duration, reason }); } catch (err) { setError(err.message); return; }
-    setBusy(true); setError('');
-    const r = await call('/api/bans', 'POST', payload);
-    setBusy(false);
-    if (!r.ok) { setError(errorMessage(r.body, r.status)); return; }
-    const t = outcomeText(r.body, 'ban');
-    toast(t.text, { kind: t.kind });
-    setValue(''); setReason('');
-    onDone();
-  };
-  return html`
-    <form class="sec-form" onSubmit=${submit} aria-label="Ban an address">
-      <${Field} label="IP address or CIDR range">
-        <input class="inp mono" type="text" spellcheck="false" autocomplete="off" placeholder="203.0.113.7"
-               value=${value} onInput=${e => setValue(e.currentTarget.value)} /></${Field}>
-      <${Field} label="Duration" narrow>
-        <${Select} value=${duration} options=${DURATIONS} onChange=${e => setDuration(e.currentTarget.value)} /></${Field}>
-      <${Field} label="Reason (optional)" grow>
-        <input class="inp" type="text" value=${reason} onInput=${e => setReason(e.currentTarget.value)} /></${Field}>
-      <button class="btn btn-primary" type="submit" disabled=${busy}><${Icon} name="shield" size=${16} />Ban</button>
-      ${error && html`<p class="form-error" role="alert">${error}</p>`}
-    </form>`;
-}
-
-/** "ignored, protected" on an address that the policy will never render. */
-export const ProtectedTag = ({ category }) => html`
-  <span class="tag tag-warn" title=${'Protected: ' + protectedLabel(category)}><${Icon} name="warning" size=${12} />${protectedTagText(category)}</span>`;
-
-function BanList({ rows, cs, stateVersion, onDone }) {
-  const [filter, setFilter] = useState('all');
-  const counts = filterCounts(rows);
-  const shown = filterRows(rows, filter);
-  const unban = async (r) => { if (await unbanRecords([r.id], r.value)) onDone(); };
-  const unbanCrowdsec = async (r) => {
-    const ok = await confirmDialog({ title: `Unban ${r.value}?`, body: 'The decision is deleted in CrowdSec and Caddy reloads without it.', confirmLabel: 'Unban', danger: true });
-    if (!ok) return;
-    const res = await call(`/api/security/crowdsec/decisions/${encodeURIComponent(r.source_id)}`, 'DELETE');
-    toast(res.ok ? (res.body?.message || `${r.value} unbanned in CrowdSec.`) : errorMessage(res.body, res.status), { kind: res.ok ? 'ok' : 'error' });
-    onDone();
-  };
-  const stale = rows.filter(r => r.notSyncing);
-  const resetCrowdsec = async () => {
-    const ok = await confirmDialog({ title: 'Delete every stored CrowdSec decision?', body: 'CrowdSec is not syncing, so they never expire on their own. Caddy reloads without them.', confirmLabel: 'Reset CrowdSec decisions', danger: true });
-    if (!ok) return;
-    const res = await call('/api/security/reset', 'POST', { source: 'crowdsec', version: stateVersion, confirm: true });
-    toast(res.ok ? 'CrowdSec decisions reset.' : errorMessage(res.body, res.status), { kind: res.ok ? 'ok' : 'error' });
-    onDone();
-  };
-  const needsHint = rows.some(r => crowdsecRowAction(r, cs)?.kind === 'copy');
-  return html`
-    ${stale.length > 0 && html`
-      <${Alert} tone="warn">${count(stale.length)} stored CrowdSec ${stale.length === 1 ? 'decision is' : 'decisions are'} still enforced, but CrowdSec is not syncing.
-        <div class="acts"><button class="btn btn-danger sm" type="button" onClick=${resetCrowdsec}>Reset CrowdSec decisions</button></div></${Alert}>`}
-    ${counts.crowdsec > 0 && html`
-      <div class="seg sec-filter" role="radiogroup" aria-label="Filter bans">${BAN_FILTERS.map(f => html`
-        <button key=${f.id} type="button" role="radio" aria-checked=${filter === f.id ? 'true' : 'false'} onClick=${() => setFilter(f.id)}>${f.label}<span class="chip-n">${count(counts[f.id])}</span></button>`)}
-      </div>`}
-    ${!shown.length ? html`<${Empty}>No ${filter === 'all' ? '' : SOURCE_LABELS[filter] + ' '}bans. Ban an address above, or from an IP in Explore.</${Empty}>` : html`
-    <div class="tbl-wrap">
-      <table class="tbl sec-tbl">
-        <thead><tr><th>Address</th><th>Source</th><th>Reason or scenario</th><th>By</th><th>Created</th><th>Expiry</th><th class="c-act"><span class="sr">Actions</span></th></tr></thead>
-        <tbody>${shown.map(r => {
-          const created = createdCell(r.created_at);
-          const geo = r.geo ? [r.geo.country_code, r.geo.asn_org].filter(Boolean).join(' · ') : '';
-          const act = crowdsecRowAction(r, cs);
-          const rule = r.source === 'crowdsec' ? ruleText(r.scenario) : '';
-          const evidence = evidenceUrl(r);
-          return html`
-            <tr key=${r.id} class=${r.expired ? 'is-expired' : ''}>
-              <td class="c-addr"><span class="mono">${r.value}</span>${r.protected && html` <${ProtectedTag} category=${r.protected} />`}${geo && html`<span class="c-geo muted">${geo}</span>`}</td>
-              <td data-label="Source">${r.notSyncing ? html`<${Mark} tone="warn" label=${r.sourceLabel} size=${13} />` : r.sourceLabel}</td>
-              <td class=${'c-reason' + (r.detail ? '' : ' is-empty')} data-label="Reason">${r.detail || html`<span class="muted">—</span>`}${rule && html`<span class="c-geo muted">${rule}</span>`}</td>
-              <td data-label="By">${r.by}</td>
-              <td data-label="Created"><time title=${created.title}>${created.text}</time></td>
-              <td data-label="Expiry">${r.expired ? html`<${Mark} tone="none" label="Expired, removed at the next cleanup" />` : expiryLabel(r.expires_at)}</td>
-              <td class="c-act">${evidence && html`<a class="btn sm btn-quiet" href=${evidence} title="Its requests in the hour before the ban" aria-label=${'Show requests from ' + r.value}>Show requests</a> `}${r.source === 'manual'
-                ? html`<button class="btn sm" type="button" onClick=${() => unban(r)} aria-label=${'Unban ' + r.value}>Unban</button>`
-                : act.kind === 'unban'
-                  ? html`<button class="btn sm" type="button" onClick=${() => unbanCrowdsec(r)} aria-label=${'Unban ' + r.value}>Unban</button>`
-                  : act.kind === 'copy'
-                    ? html`<button class="btn sm btn-quiet" type="button" title=${act.cmd} onClick=${() => copy(act.cmd, 'cscli command')}><${Icon} name="copy" size=${14} />Copy cscli command</button>`
-                    : html`<span class="muted">—</span>`}</td>
-            </tr>`;
-        })}</tbody>
-      </table>
-    </div>`}
-    ${needsHint && html`<p class="sec-p sec-detail">${CROWDSEC_WRITE_HINT}</p>`}`;
-}
-
-// "CrowdSec decisions: file sync" -> "File sync"; the row's label already says CrowdSec.
-function pathLabel(text) {
-  const t = text.replace(/^CrowdSec decisions: /, '');
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-
-function insertImport(line, source) {
-  document.dispatchEvent(new CustomEvent('app:insert-ban-import', { detail: { line, source } }));
-}
-
-// One site: its host, then one compact line per source with a status marker.
-function SiteRow({ s, sources, plugin }) {
-  const names = Object.keys(sources);
-  const many = names.length > 1;
-  const cp = crowdsecPath(s);
-  const lines = names.map(name => {
-    const p = s.policies?.[name] || (name === 'plugin' || name === 'country' ? null : s);
-    if (!p) return null;
-    const st = siteStatus(p, name);
-    const acts = name === 'plugin' ? pluginSiteActions(p, s, plugin) : siteActions({ ...p, source: s.source });
-    return { name, st, acts };
-  }).filter(Boolean);
-  const crit = lines.some(l => l.st.tone === 'crit') || cp?.tone === 'crit';
-  return html`
-    <li class=${'ss' + (crit ? ' is-crit' : '')}>
-      <div class="ss-host"><span class="mono">${s.label}</span>${s.line && html`<span class="ss-line">line ${s.line}</span>`}</div>
-      <ul class=${'ss-pols' + (many ? '' : ' single')}>
-        ${cp && html`
-          <li class="ss-pol" key="path">
-            ${many && html`<span class="ss-src">CrowdSec path</span>`}
-            <${Mark} tone=${cp.tone} label=${pathLabel(cp.text)} />
-            <span class="sec-detail"></span><span class="acts"></span>
-          </li>`}
-        ${lines.map(({ name, st, acts }) => html`
-          <li class="ss-pol" key=${name}>
-            ${many && html`<span class="ss-src">${SOURCE_LABELS[name] || name}</span>`}
-            <${Mark} tone=${st.tone} label=${st.label} />
-            <span class="sec-detail">${st.detail}</span>
-            ${html`
-              <span class="acts">
-                ${acts.includes('insert') && html`<button class="btn sm" type="button" onClick=${() => insertImport(s.line, name)}>Add import in editor</button>`}
-                ${acts.includes('copy') && html`<button class="btn sm btn-quiet" type="button" onClick=${() => copy(sources[name].import_line, 'Import line')}><${Icon} name="copy" size=${14} />Copy import</button>`}
-              </span>`}
-          </li>`)}
-      </ul>
-    </li>`;
-}
-
-function Sites({ sites, sources, plugin }) {
-  if (!sites.length) return html`<${Empty}>No sites in the running configuration.</${Empty}>`;
-  return html`
-    <div class="ss-hd" aria-hidden="true"><span>Site</span><span>Enforcement</span></div>
-    <ul class="ss-list">${sites.map(s => html`<${SiteRow} key=${s.label + ':' + (s.line || '')} s=${s} sources=${sources} plugin=${plugin} />`)}</ul>`;
-}
-
-// Long and rarely needed: a one-line summary that opens into the full list.
-function Protected({ groups }) {
-  if (!groups?.length) return html`<${Empty}>No protected ranges reported.</${Empty}>`;
-  const ranges = groups.reduce((n, g) => n + g.values.length, 0);
-  return html`
-    <details class="disclose sec-never">
-      <summary>
-        <${Icon} name="chevron-right" size=${14} />
-        <span class="disclose-t">${ranges} ${ranges === 1 ? 'range' : 'ranges'} in ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}</span>
-        <span class="disclose-s">${groups.map(g => g.label).join(', ')}</span>
-      </summary>
-      <${KV} label="Never banned" rows=${groups.map(g => ({ k: g.label, v: g.values.join('  '), mono: true }))} />
-    </details>`;
 }
 
 function Recovery({ info, onDone, sources }) {
@@ -318,7 +148,6 @@ function App() {
   const records = bans?.records || [];
   const manualRecords = records.filter(r => r.source === 'manual');
   const crowdsecRecords = records.filter(r => r.source === 'crowdsec');
-  const rows = banRows(records, status.sources.crowdsec);
   const manual = status.sources.manual;
   const cs = status.sources.crowdsec;
   // A source that is not enabled has no policy file to show (CrowdSec off).
@@ -341,31 +170,15 @@ function App() {
       <${Recovery} info=${status.recovery} onDone=${load} sources=${status.sources} />
       <${Figures} status=${status} manualCount=${manual.active_records ?? manualRecords.length} crowdsecCount=${cs?.active_records ?? crowdsecRecords.length} />
 
-      <section class="sec-s" aria-labelledby="sec-bans-h">
-        <${SectionHead} id="sec-bans-h" title="IP bans" desc=${bansHeader(rows, status.limits)} />
-        ${writable ? html`<${AddBan} onDone=${load} />` : html`<${Alert} tone="warn">Changes are paused until the problem above is resolved.</${Alert}>`}
-        ${bans?.error ? html`<${Alert} tone="crit">${bans.error}</${Alert}>` : html`<${BanList} rows=${rows} cs=${cs} stateVersion=${status.state_version} onDone=${load} />`}
-      </section>
+      <${IpSection} records=${records} error=${bans?.error} cs=${cs} allowlist=${status.allowlist} serverIp=${status.server_ip} limits=${status.limits}
+        builtin=${(status.protected || []).filter(g => g.category !== 'allowlist')} stateVersion=${status.state_version} writable=${writable} onDone=${load} onCopy=${copy} />
       ${cs?.enabled && html`<${CrowdSecSection} src=${cs} />`}
       ${plug && html`<${PluginSection} plugin=${plug} onCopy=${copy} onReapply=${reapplyPlugin} />`}
-      ${(cs?.enabled || plug) && html`<${SensitivitySection} sites=${status.sites} levels=${status.detection?.sites} writable=${writable} onDone=${load} />`}
       ${ip && html`<${ClientIpSection} key=${ip.mode + ':' + (ip.tunnel_peers || []).join()} info=${ip} onDone=${load} onCopy=${copy} />`}
       ${cp && html`<${CountrySection} key=${cp.updated_at || 'none'} info=${cp} onDone=${load} onCopy=${copy} />`}
 
-      <section class="sec-s" aria-labelledby="sec-sites-h">
-        <${SectionHead} id="sec-sites-h" title="Sites" desc="Where each policy is enforced, proven from Caddy's running configuration." />
-        <div class="codelines">
-          ${Object.entries(active).map(([n, s]) => html`<${CodeLine} key=${n} label=${`${SOURCE_LABELS[n] || n} import line`} code=${s.import_line} onCopy=${copy} />`)}
-        </div>
-        <${Sites} sites=${status.sites || []} sources=${siteSources} plugin=${plug} />
-      </section>
-
-      <section class="sec-s" aria-labelledby="sec-prot-h">
-        <${SectionHead} id="sec-prot-h" title="Never ban" desc="Refused at input and excluded again by every generated policy. Bans already covering an entry stop being enforced." />
-        <${AllowlistSection} info=${status.allowlist} serverIp=${status.server_ip} writable=${writable} onDone=${load}>
-          <${Protected} groups=${(status.protected || []).filter(g => g.category !== 'allowlist')} />
-        </${AllowlistSection}>
-      </section>
+      <${SitesSection} sites=${status.sites} sources=${siteSources} plugin=${plug} levels=${status.detection?.sites}
+        sensitivity=${!!(cs?.enabled || plug)} writable=${writable} onDone=${load} onCopy=${copy} />
 
       <section class="sec-s" aria-labelledby="sec-rec2-h">
         <${SectionHead} id="sec-rec2-h" title="Recovery" desc="For when a policy file or a reload goes wrong." />

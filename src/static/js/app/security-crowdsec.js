@@ -1,6 +1,6 @@
 // CrowdSec part of the Security view (spec 2.7): sync health and times,
 // origins, ignored counts and protected samples. The decisions themselves are
-// rows of the shared IP bans list in security.js. Wording
+// rows of the shared IP addresses list in security-ips.js. Wording
 // lives in security-model.js; every string from LAPI or the API is a text
 // child (a text node).
 import { h, htm } from '../explore-vendor.js';
@@ -17,7 +17,7 @@ export function CrowdSecSection({ src }) {
   const byOrigin = originCountsText(sync);
   return html`
     <section class="sec-s" aria-labelledby="sec-cs-h">
-      <${SectionHead} id="sec-cs-h" title="CrowdSec" desc="Sync health. Decisions are listed under IP bans." />
+      <${SectionHead} id="sec-cs-h" title="CrowdSec" desc="Sync health. Decisions are listed under IP addresses." />
       <${StateLine} st=${st} />
       <${KV} label="CrowdSec sync" rows=${[
         ...syncTimes(sync).map(t => ({ k: t.label, v: t.text, title: t.title })),
