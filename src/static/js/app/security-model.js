@@ -101,13 +101,18 @@ export const ALLOWLIST_NOTE_MAX = 200;
 export function serverIpText(info) {
   if (!info?.enabled) return null;
   const ips = (info.addresses || []).join(', ');
+  const missed = (info.unprotected || []).join(', ');
+  if (missed) {
+    return { tone: 'warn', text: `This server's public IP is now ${missed}, but saving it failed (${info.last_error}), so it is not protected yet. The console retries every minute.` };
+  }
   if (info.last_error) {
     return { tone: 'warn', text: ips
       ? `The last check of this server's public IP failed (${info.last_error}). ${ips} stays protected for now.`
       : `This server's public IP could not be looked up (${info.last_error}), so it is not protected. Add it below.` };
   }
+  const v6 = info.ipv6_missing ? ' No IPv6 address was found: if your devices use IPv6, add their /64 below.' : '';
   return { tone: 'info', text: ips
-    ? `This server's public IP (${ips}) is never banned. It is updated automatically when it changes.`
+    ? `This server's public IP (${ips}) is never banned. It is updated automatically when it changes.${v6}`
     : "This server's public IP has not been looked up yet." };
 }
 

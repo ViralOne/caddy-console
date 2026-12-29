@@ -263,6 +263,33 @@
             ]
            },
            {
+            "handle": [
+             {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+               ]
+              }
+             }
+            ]
+           },
+           {
             "group": "group2",
             "handle": [
              {
@@ -462,6 +489,33 @@
            {
             "handle": [
              {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+               ]
+              }
+             }
+            ]
+           },
+           {
+            "handle": [
+             {
               "handler": "subroute",
               "routes": [
                {
@@ -605,6 +659,38 @@
              {
               "caddy_console_plugin_protect": 1,
               "handler": "vars"
+             }
+            ]
+           },
+           {
+            "handle": [
+             {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             },
+             {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+               ]
+              }
              }
             ]
            },
@@ -798,7 +884,38 @@
              {
               "caddy_console_plugin_protect": 1,
               "handler": "vars"
-             },
+             }
+            ]
+           },
+           {
+            "handle": [
+             {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+               ]
+              }
+             }
+            ]
+           },
+           {
+            "handle": [
              {
               "handler": "reverse_proxy",
               "upstreams": [
@@ -883,7 +1000,36 @@
              {
               "caddy_console_plugin_protect": 1,
               "handler": "vars"
-             },
+             }
+            ]
+           },
+           {
+            "handle": [
+             {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16"
+               ]
+              }
+             }
+            ]
+           },
+           {
+            "handle": [
              {
               "handler": "reverse_proxy",
               "upstreams": [
@@ -976,6 +1122,33 @@
            {
             "handle": [
              {
+              "handler": "log_append",
+              "key": "caddy_console_protected",
+              "value": "1"
+             }
+            ],
+            "match": [
+             {
+              "client_ip": {
+               "ranges": [
+                "192.168.0.0/16",
+                "172.16.0.0/12",
+                "10.0.0.0/8",
+                "127.0.0.1/8",
+                "fd00::/8",
+                "::1",
+                "100.64.0.0/10",
+                "169.254.0.0/16",
+                "fc00::/7",
+                "fe80::/10"
+               ]
+              }
+             }
+            ]
+           },
+           {
+            "handle": [
+             {
               "handler": "static_response",
               "headers": {
                "Location": [
@@ -1057,6 +1230,33 @@
                  {
                   "caddy_console_plugin_protect": 1,
                   "handler": "vars"
+                 }
+                ]
+               },
+               {
+                "handle": [
+                 {
+                  "handler": "log_append",
+                  "key": "caddy_console_protected",
+                  "value": "1"
+                 }
+                ],
+                "match": [
+                 {
+                  "client_ip": {
+                   "ranges": [
+                    "192.168.0.0/16",
+                    "172.16.0.0/12",
+                    "10.0.0.0/8",
+                    "127.0.0.1/8",
+                    "fd00::/8",
+                    "::1",
+                    "100.64.0.0/10",
+                    "169.254.0.0/16",
+                    "fc00::/7",
+                    "fe80::/10"
+                   ]
+                  }
                  }
                 ]
                },

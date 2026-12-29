@@ -14,6 +14,10 @@ from . import addr, lapi
 # (crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml) drops those lines:
 # read as attacks, a banned client's retries would renew its ban forever.
 BLOCKED_FIELD = "caddy_console_blocked"
+# The access-log field on every request from a protected address, in the files
+# that enforce CrowdSec's decisions. The same parser drops those lines, so
+# CrowdSec never decides against an address that is never blocked anyway.
+PROTECTED_FIELD = "caddy_console_protected"
 HEADER = "# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
 
 
@@ -103,12 +107,19 @@ def effective_prefixes(records, now, source_name: str) -> list:
             + list(ipaddress.collapse_addresses([n for n in nets if n.version == 6])))
 
 
+def _protected_lines(matcher, exclusion_tokens) -> list:
+    return [f"@{matcher} client_ip " + " ".join(exclusion_tokens) + "\n",
+            f"log_append @{matcher} {PROTECTED_FIELD} 1\n"]
+
+
 def render_policy(source: PolicySource, prefixes, exclusion_tokens, limit=None) -> bytes:
     """limit=None skips the per-file check: the service gates capacity with
     check_capacity, which knows about every source (spec 2.5)."""
     if limit is not None and len(prefixes) > limit:
         raise CapacityError(len(prefixes), limit, {source.name: len(prefixes)})
     out = [HEADER, f"vars {source.marker} 1\n"]
+    if source.name == "crowdsec":               # also without a ban: this is what prevents the first one
+        out += _protected_lines("caddy_console_crowdsec_protected", exclusion_tokens)
     if prefixes:
         out += [
             f"@{source.matcher} {{\n",
@@ -161,6 +172,7 @@ def render_plugin_route(exclusion_tokens) -> bytes:
         HEADER,
         f"({PLUGIN.snippet}) {{\n",
         f"\tvars {PLUGIN.marker} 1\n",
+        *("\t" + line for line in _protected_lines("caddy_console_plugin_protected", exclusion_tokens)),
         f"\t@{PLUGIN.matcher} {{\n",
         "\t\tnot client_ip " + " ".join(exclusion_tokens) + "\n",
         "\t}\n",

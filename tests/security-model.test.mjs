@@ -438,6 +438,10 @@ check('serverIpText says what is protected, what failed and nothing when off', (
     { tone: 'warn', text: "The last check of this server's public IP failed (timed out). 198.51.100.7 stays protected for now." });
   assert.deepEqual(M.serverIpText({ enabled: true, addresses: [], last_error: 'timed out' }),
     { tone: 'warn', text: "This server's public IP could not be looked up (timed out), so it is not protected. Add it below." });
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], unprotected: ['198.51.100.8'], last_error: 'Caddy is down' }),
+    { tone: 'warn', text: "This server's public IP is now 198.51.100.8, but saving it failed (Caddy is down), so it is not protected yet. The console retries every minute." });
+  assert.deepEqual(M.serverIpText({ enabled: true, addresses: ['198.51.100.7'], ipv6_missing: true, last_error: null }),
+    { tone: 'info', text: "This server's public IP (198.51.100.7) is never banned. It is updated automatically when it changes. No IPv6 address was found: if your devices use IPv6, add their /64 below." });
   assert.equal(M.protectedLabel('server'), "this server's public IP");
 });
 check('allowlistPayload trims, requires a single value and caps the note', () => {

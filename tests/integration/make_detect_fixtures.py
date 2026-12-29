@@ -31,6 +31,8 @@ EMPTY = ("# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
 CS_ACTIVE = (
     "# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
     "vars caddy_console_crowdsec_policy 1\n"
+    "@caddy_console_crowdsec_protected client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n"
+    "log_append @caddy_console_crowdsec_protected caddy_console_protected 1\n"
     "@caddy_console_crowdsec_banned {\n"
     "\tclient_ip 192.0.2.0/24 203.0.113.9\n"
     "\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n"

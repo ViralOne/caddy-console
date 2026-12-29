@@ -49,6 +49,8 @@ class RenderTest(unittest.TestCase):
             "# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
             "(protect_crowdsec) {\n"
             "\tvars caddy_console_plugin_protect 1\n"
+            "\t@caddy_console_plugin_protected client_ip private_ranges 100.64.0.0/10 203.0.113.50\n"
+            "\tlog_append @caddy_console_plugin_protected caddy_console_protected 1\n"
             "\t@caddy_console_crowdsec_candidate {\n"
             "\t\tnot client_ip private_ranges 100.64.0.0/10 203.0.113.50\n"
             "\t}\n"

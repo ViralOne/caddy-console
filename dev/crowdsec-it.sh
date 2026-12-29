@@ -13,7 +13,7 @@ export CROWDSEC_MACHINE_ID=caddy-console-writer
 export CROWDSEC_MACHINE_PASSWORD="${CROWDSEC_MACHINE_PASSWORD:-$(python3 -c 'import secrets; print(secrets.token_hex(24))')}"
 BASE=(docker compose -f docker-compose.dev.yaml)
 COMPOSE=(docker compose -f docker-compose.dev.yaml -f docker-compose.crowdsec.yaml)
-IPS="203.0.113.60 203.0.113.61 203.0.113.62 203.0.113.63 203.0.113.70 203.0.113.71"
+IPS="203.0.113.60 203.0.113.61 203.0.113.62 203.0.113.63 203.0.113.64 203.0.113.70 203.0.113.71"
 it() { "${COMPOSE[@]}" exec -T caddy-console /app/.venv/bin/python -m tests.integration.crowdsec_it "$@"; }
 cscli() { "${COMPOSE[@]}" exec -T crowdsec cscli "$@"; }
 forget() { for ip in $IPS; do cscli decisions delete --ip "$ip" >/dev/null 2>&1 || true; done; }
@@ -70,8 +70,11 @@ it explain-traffic
 cscli explain --file /var/log/caddy/explain-it.log --type caddy -v | it check-explain 203.0.113.60
 
 # Scenarios: 404 path probe, bad User-Agent, Basic auth brute force, each enforced by the file.
+# A never-banned address sends the same probe first and gets no decision.
+it protect 203.0.113.64
 it scenario-traffic
 it wait-decisions
+it unprotect 203.0.113.64
 
 # One local decision reaches file enforcement within 60 s, and its deletion too.
 t0=$(date +%s); cscli decisions add --ip 203.0.113.70 --duration 1h --reason caddy-console-it >/dev/null

@@ -175,6 +175,37 @@ def cmd_scenario_traffic():
         get(AUTH, "/", ip="203.0.113.63", auth=("it", "wrong-password"))
 
 
+def console_session():
+    s = requests.Session()
+    s.headers.update(CONSOLE_AUTH)
+    page = s.get(CONSOLE + "/", timeout=10).text
+    s.headers["X-CSRF-Token"] = re.search(r'name="csrf-token" content="([^"]+)"', page).group(1)
+    return s
+
+
+def cmd_protect(ip):
+    """Never ban ip, then send what bans 203.0.113.61: CrowdSec must not decide."""
+    r = console_session().post(CONSOLE + "/api/security/allowlist", json={"value": ip, "note": "crowdsec-it"}, timeout=30)
+    if r.status_code != 201:
+        fail(f"never-ban answered {r.status_code}: {r.text[:300]}")
+    wait(lambda: ip in policy_bytes().decode(), 60, f"{ip} in the CrowdSec policy")
+    codes = {get(CS, f"/probe-{i}/admin.php", ip=ip).status_code for i in range(30)}
+    if codes != {404}:
+        fail(f"expected 404 for {ip}, got {sorted(codes)}")
+
+
+def cmd_unprotect(ip):
+    """Run after wait-decisions, so CrowdSec has read the lines cmd_protect caused."""
+    found = decisions(ip)
+    s = console_session()
+    for e in s.get(CONSOLE + "/api/security/allowlist", timeout=20).json()["entries"]:
+        if e["value"] == ip:
+            s.delete(f"{CONSOLE}/api/security/allowlist/{e['id']}", timeout=30).raise_for_status()
+    if found:
+        fail(f"CrowdSec decided against the never-banned {ip}: {found}")
+    print(f"{ip}: never banned, no decision")
+
+
 def cmd_wait_decisions():
     for ip, scenario in EXPECT.items():
         wait(lambda: scenario in {d.get("scenario") for d in decisions(ip)}, 180, f"{scenario} for {ip}")
@@ -208,10 +239,7 @@ def cmd_console_unban(ip):
         ids = [r["source_id"] for r in json.load(f)["records"] if r["source"] == "crowdsec" and r["value"] == ip]
     if len(ids) != 1:
         fail(f"expected one synced record for {ip}, found {ids}")
-    s = requests.Session()
-    s.headers.update(CONSOLE_AUTH)
-    page = s.get(CONSOLE + "/", timeout=10).text
-    s.headers["X-CSRF-Token"] = re.search(r'name="csrf-token" content="([^"]+)"', page).group(1)
+    s = console_session()
     sec = s.get(CONSOLE + "/api/security", timeout=20).json()
     if not sec["sources"]["crowdsec"].get("write_configured"):
         fail("the console does not report CrowdSec write access")
