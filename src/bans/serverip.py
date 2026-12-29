@@ -22,12 +22,13 @@ from ..config import BACKUP_DIR
 from . import cfranges
 
 PATH = os.path.join(BACKUP_DIR, "server-ip.json")
-VERSION = 1
+VERSION = 2                      # 1 held one address per family, or null
 FAMILIES = ("v4", "v6")
 # Literal addresses pick the family, and need no DNS.
 URLS = {"v4": "https://1.1.1.1/cdn-cgi/trace", "v6": "https://[2606:4700:4700::1111]/cdn-cgi/trace"}
 TIMEOUT = 5
 MAX_BYTES = 4096
+MAX_ADDRESSES = 4                # per family: more than one with several internet lines
 # Behind one IPv6 connection every device has its own address in the same /64.
 PREFIX = {"v4": 32, "v6": 64}
 _EDGE = tuple(ipaddress.ip_network(n) for nets in cfranges.BUNDLED.values() for n in nets)
@@ -87,19 +88,26 @@ def new_session():
 
 
 def empty() -> dict:
-    return dict.fromkeys(FAMILIES)
+    return {family: [] for family in FAMILIES}
 
 
 def load() -> dict:
     try:
         with open(PATH, "rb") as f:
             doc = json.loads(f.read(MAX_BYTES).decode("utf-8"))
-        if not isinstance(doc, dict) or doc.get("version") != VERSION:
+        if not isinstance(doc, dict) or doc.get("version") not in (1, VERSION):
             return empty()
+        out = empty()
         for family in FAMILIES:
-            if doc.get(family) is not None:
-                _network(doc[family], family)
-        return {family: doc.get(family) for family in FAMILIES}
+            values = doc.get(family)
+            if doc["version"] == 1:
+                values = [] if values is None else [values]
+            if not isinstance(values, list) or len(values) > MAX_ADDRESSES or not all(isinstance(v, str) for v in values):
+                return empty()
+            for value in values:
+                _network(value, family)
+            out[family] = values
+        return out
     except (OSError, ValueError, TypeError, RecursionError):
         return empty()
 
@@ -109,4 +117,4 @@ def dumps(addresses) -> bytes:
 
 
 def networks(addresses) -> list:
-    return [_network(addresses[f], f) for f in FAMILIES if addresses[f]]
+    return [_network(value, f) for f in FAMILIES for value in addresses[f]]

@@ -35,6 +35,16 @@ class BansConfigTest(unittest.TestCase):
             os.environ.pop("X_TEST", None)
             self.assertEqual(config.bounded_int("X_TEST", 5, 1, 10), 5)
 
+    def test_on_off_settings_accept_the_usual_words(self):
+        for raw, default, want in (("off", True, False), (" OFF ", True, False), ("false", True, False), ("no", True, False),
+                                   ("0", True, False), ("on", False, True), ("1", False, True), ("Yes", False, True),
+                                   ("true", False, True), ("", True, True), ("", False, False),
+                                   ("maybe", True, True), ("maybe", False, False)):
+            with self.subTest(raw=raw, default=default), mock.patch.dict(os.environ, {"X_TEST": raw}):
+                self.assertIs(config.env_flag("X_TEST", default), want)
+        os.environ.pop("X_TEST", None)
+        self.assertIs(config.env_flag("X_TEST", True), True)
+
 
 class BansMaxDocumentedTest(unittest.TestCase):
     def test_default_matches_docs_security(self):

@@ -11,14 +11,14 @@ trap 'rm -rf "$tmp"' EXIT
 H='# Managed by Caddy Console. Do not edit; changes are overwritten.'
 route() {   # $1: dir, $2: exclusion tokens
   mkdir -p "$tmp/fx/$1"
-  printf '%s\n(protect_crowdsec) {\n\tvars caddy_console_plugin_protect 1\n\t@caddy_console_crowdsec_candidate {\n\t\tnot client_ip %s\n\t}\n\tcrowdsec @caddy_console_crowdsec_candidate\n}\n' "$H" "$2" \
+  printf '%s\n(protect_crowdsec) {\n\tvars caddy_console_plugin_protect 1\n\t@caddy_console_plugin_protected client_ip %s\n\tlog_append @caddy_console_plugin_protected caddy_console_protected 1\n\t@caddy_console_crowdsec_candidate {\n\t\tnot client_ip %s\n\t}\n\tcrowdsec @caddy_console_crowdsec_candidate\n}\n' "$H" "$2" "$2" \
     > "$tmp/fx/$1/crowdsec-plugin-protect.caddy"
 }
 route current "private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10"
 route old "private_ranges 100.64.0.0/10 169.254.0.0/16"
 printf '%s\nvars caddy_console_manual_policy 1\n@caddy_console_manual_banned {\n\tclient_ip 198.51.100.0/24 203.0.113.7\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_manual_banned {\n\tlog_append caddy_console_blocked manual\n\trespond 403\n}\n' "$H" \
   > "$tmp/fx/current/bans-manual.caddy"
-printf '%s\nvars caddy_console_crowdsec_policy 1\n@caddy_console_crowdsec_banned {\n\tclient_ip 192.0.2.0/24 203.0.113.9\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_crowdsec_banned {\n\tlog_append caddy_console_blocked crowdsec\n\trespond 403\n}\n' "$H" \
+printf '%s\nvars caddy_console_crowdsec_policy 1\n@caddy_console_crowdsec_protected client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\nlog_append @caddy_console_crowdsec_protected caddy_console_protected 1\n@caddy_console_crowdsec_banned {\n\tclient_ip 192.0.2.0/24 203.0.113.9\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_crowdsec_banned {\n\tlog_append caddy_console_blocked crowdsec\n\trespond 403\n}\n' "$H" \
   > "$tmp/fx/current/bans-crowdsec.caddy"
 G='{
 	admin 0.0.0.0:2019

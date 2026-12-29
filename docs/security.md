@@ -141,12 +141,17 @@ that address would lock you out, so it is always protected.
 
 - The console asks `https://1.1.1.1/cdn-cgi/trace` (and its IPv6 address) every
   5 minutes. The request carries nothing about your install.
-- When the address changes, the new one replaces the old one in every policy file
-  with one reload. Until the next check, the new address is not protected yet.
-- If the lookup fails, the last address stays protected for up to 7 days and
-  Security shows a warning.
+- When the address changes, the new one is added to every policy file with one
+  reload. Until the next check, the new address is not protected yet.
+- The previous address stays protected for one hour after it was last seen, so a
+  server that alternates between two internet lines keeps both (at most 4).
+- If the lookup fails, it is retried every minute. The last address stays
+  protected for up to 7 days and Security shows a warning.
 - For IPv6 the whole `/64` is protected, because every device behind one
-  connection has its own address in it.
+  connection has its own address in it. The console can only learn it when its
+  container has IPv6, and Docker networks have none by default. In the Cloudflare
+  profiles, where visitors keep their IPv6 address, Security says so: add your
+  `/64` under **Never ban**.
 - Private, Cloudflare edge and WARP addresses are never accepted.
 
 Everyone who shares that address is exempt too: every device on your network, and
@@ -154,7 +159,9 @@ strangers if the server goes out through a commercial VPN or carrier-grade NAT.
 In that case set `BANS_PROTECT_SERVER_IP=false`; the exemption is then removed.
 It is also an exemption from the country policy.
 
-CrowdSec can still list a decision for the address. Security marks it as
+CrowdSec makes no new decision against it either, see
+[Never-banned addresses](#never-banned-addresses-get-no-crowdsec-decision). A
+decision that already exists stays listed until it expires. Security marks it as
 protected, and Caddy does not enforce it.
 
 ## Durations and expiry
@@ -388,7 +395,16 @@ the access-log field `caddy_console_blocked`, and the repository's parser drops
 those lines. It also drops `403`s from an address with an active decision, which
 covers plugin mode and other bouncers. A `403` from your application still counts.
 
-After upgrading, update the parser too: copy the new
+### Never-banned addresses get no CrowdSec decision
+
+On a site that imports the CrowdSec ban file (or `protect_crowdsec`), every
+request from a protected address carries the access-log field
+`caddy_console_protected`, and the parser drops those lines. CrowdSec therefore
+never decides against such an address, which also covers other bouncers that use
+the same CrowdSec. It also means CrowdSec raises no alert for an attack that
+comes from a protected address, for example from an infected device at home.
+
+After upgrading to a console with either field, update the parser too: copy the new
 `caddy-console-safe-fields.yaml` (or the whole NAS stack file) and recreate the
 CrowdSec container.
 
@@ -700,6 +716,8 @@ networks and verified console addresses):
 # Managed by Caddy Console. Do not edit; changes are overwritten.
 (protect_crowdsec) {
 	vars caddy_console_plugin_protect 1
+	@caddy_console_plugin_protected client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10 203.0.113.99
+	log_append @caddy_console_plugin_protected caddy_console_protected 1
 	@caddy_console_crowdsec_candidate {
 		not client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10 203.0.113.99
 	}

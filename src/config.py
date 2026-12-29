@@ -27,6 +27,18 @@ SERVER_URL = os.environ.get("SERVER_URL", "http://localhost:9090")
 SERVER_URL_CONFIGURED = bool(os.environ.get("SERVER_URL", "").strip())
 AUTH_MODE = os.environ.get("AUTH_MODE", "google").lower()
 CADDY_API_URL = os.environ.get("CADDY_API_URL", "http://caddy:2019")
+
+
+def env_flag(name: str, default: bool) -> bool:
+    """An on/off setting. Empty or unrecognized keeps the default."""
+    raw = os.environ.get(name, "").strip().lower()
+    if raw in ("1", "true", "yes", "on"):
+        return True
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return default
+
+
 CADDY_LOG_FILE = os.environ.get("CADDY_LOG_FILE", "/var/log/caddy/access.log")
 
 # Cloudflare Access JWT validation (AUTH_MODE=cloudflare). With both values,
@@ -37,9 +49,7 @@ CF_ACCESS_AUD = os.environ.get("CF_ACCESS_AUD", "").strip()
 # Explicit escape hatch for the temporary, loopback-only development/internal
 # proxy that injects a synthetic identity. Production Cloudflare mode fails
 # closed unless a signed Access JWT can be verified.
-UNSAFE_ALLOW_UNVERIFIED_CF_HEADER = os.environ.get(
-    "UNSAFE_ALLOW_UNVERIFIED_CF_HEADER", "false"
-).lower() in ("1", "true", "yes")
+UNSAFE_ALLOW_UNVERIFIED_CF_HEADER = env_flag("UNSAFE_ALLOW_UNVERIFIED_CF_HEADER", False)
 
 # How many pre-save backups to keep on disk (oldest are pruned after each save).
 BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "50"))
@@ -69,7 +79,7 @@ EXPLORE_MAX_EVENTS = int(os.environ.get("CADDY_EXPLORE_MAX_EVENTS", "200000"))
 # The updater fetches a new release monthly; set GEOIP_AUTO_UPDATE=false on a
 # host without egress and drop the .mmdb files into GEOIP_DIR by hand.
 GEOIP_DIR = os.environ.get("GEOIP_DIR", "/data/geoip")
-GEOIP_AUTO_UPDATE = os.environ.get("GEOIP_AUTO_UPDATE", "true").lower() not in ("0", "false", "no")
+GEOIP_AUTO_UPDATE = env_flag("GEOIP_AUTO_UPDATE", True)
 
 
 def bounded_int(name: str, default: int, low: int, high: int) -> int:
@@ -89,7 +99,7 @@ def bounded_int(name: str, default: int, low: int, high: int) -> int:
 # IP bans (docs/security.md). Sites are unchanged until one imports the managed
 # file, so this defaults on. BANS_DIR must be inside the Caddyfile directory and
 # visible at the same absolute path in the Caddy container.
-BANS_ENABLED = os.environ.get("BANS_ENABLED", "true").lower() not in ("0", "false", "no")
+BANS_ENABLED = env_flag("BANS_ENABLED", True)
 BANS_DIR = os.environ.get("BANS_DIR", "/etc/caddy/console").rstrip("/") or "/etc/caddy/console"
 # Measured by tests/integration/bans_benchmark.py; see docs/security.md.
 BANS_MAX = bounded_int("BANS_MAX", 10000, 1, 100000)
@@ -99,7 +109,7 @@ BANS_NEVER = os.environ.get("BANS_NEVER", "")
 # Keep this server's own public IP in the protected set, looked up every few
 # minutes (src/bans/serverip.py). Turn it off when the server shares its
 # outgoing address with strangers, for example behind a commercial VPN.
-BANS_PROTECT_SERVER_IP = os.environ.get("BANS_PROTECT_SERVER_IP", "true").strip().lower() not in ("0", "false", "no")
+BANS_PROTECT_SERVER_IP = env_flag("BANS_PROTECT_SERVER_IP", True)
 
 # CrowdSec file sync (docs/security.md#crowdsec-file-sync). Only the optional
 # docker-compose.crowdsec.yaml sets CROWDSEC_URL; empty means no CrowdSec at all.
@@ -132,8 +142,7 @@ CADDY_ADMIN_ADDRESS = os.environ.get("CADDY_ADMIN_ADDRESS", "").strip() or "0.0.
 # CLIENT_IP_MODE is the default profile until an operator saves one in Security;
 # src/bans/profile.py validates it at startup. Direct mode never contacts Cloudflare.
 CLIENT_IP_MODE = os.environ.get("CLIENT_IP_MODE", "direct").strip().lower() or "direct"
-CLOUDFLARE_RANGES_AUTO_UPDATE = os.environ.get(
-    "CLOUDFLARE_RANGES_AUTO_UPDATE", "true").lower() not in ("0", "false", "no")
+CLOUDFLARE_RANGES_AUTO_UPDATE = env_flag("CLOUDFLARE_RANGES_AUTO_UPDATE", True)
 
 # Phase 4 country allowlist (docs/security.md, spec 4.3). Off until enabled in Security.
 # Measured against stock Caddy (docs/security.md, tests/integration/country_benchmark.py):

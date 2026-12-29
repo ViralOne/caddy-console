@@ -836,8 +836,15 @@ SERVER_IP_LOCK_PATH = os.path.join(config.BACKUP_DIR, "server-ip.lock")
 SERVER_IP_LOCK_NAME = "server-ip.lock"
 _server_ip_thread_lock = threading.Lock()
 SERVER_IP_INTERVAL = 300
-# An address no lookup has confirmed for this long may belong to someone else by now.
+# After a failure: an address usually changes during an outage, so the first
+# lookups fail. Below the 60 s tick (jobs.py), so every tick retries.
+SERVER_IP_RETRY = 30
+# How long an address stays protected after the last lookup that named it. The
+# newest one is kept for long only while lookups fail; past that it may belong
+# to someone else. An older one is kept briefly, because a server with two
+# internet lines alternates between addresses.
 SERVER_IP_MAX_AGE = timedelta(days=7)
+SERVER_IP_PREVIOUS_AGE = timedelta(hours=1)
 
 
 def _server_ip_meta() -> dict:
@@ -852,14 +859,19 @@ def _server_ip_meta() -> dict:
 
 
 def server_ip_due() -> bool:
-    return not 0 <= _seconds_since_check(_server_ip_meta()) < SERVER_IP_INTERVAL
+    meta = _server_ip_meta()
+    return not 0 <= _seconds_since_check(meta) < (SERVER_IP_RETRY if meta.get("last_error") else SERVER_IP_INTERVAL)
 
 
 def server_ip_info() -> dict:
+    """ipv6_missing: visitors can arrive with an IPv6 address (Cloudflare names
+    it), but this server has no IPv6 route to learn its own network from."""
     enabled = config.BANS_PROTECT_SERVER_IP
     meta = _server_ip_meta() if enabled else {}
     stored = serverip.load() if enabled else serverip.empty()
-    return {"enabled": enabled, "addresses": [stored[f] for f in serverip.FAMILIES if stored[f]],
+    return {"enabled": enabled, "addresses": [a for f in serverip.FAMILIES for a in stored[f]],
+            "unprotected": meta.get("unprotected") or [],
+            "ipv6_missing": bool(stored["v4"]) and not stored["v6"] and profile.load_or_default().mode != "direct",
             "checked_at": meta.get("checked_at"), "last_error": meta.get("last_error")}
 
 
@@ -873,7 +885,7 @@ def _store_server_ip(addresses):
         except render.CapacityError as e:
             return f"the ban files would exceed BANS_MAX ({e})"
         changes.append(txn.Change(serverip.PATH, "state", serverip.dumps(addresses)))
-        detail = " ".join(addresses[f] for f in serverip.FAMILIES if addresses[f]) or "none"
+        detail = " ".join(a for f in serverip.FAMILIES for a in addresses[f]) or "none"
         return _Plan(changes, "system", "server-ip", [("server_ip_changed", detail)])
 
     refused, plan, outcome = _locked_transaction(prepare, background=True)
@@ -884,19 +896,33 @@ def _store_server_ip(addresses):
     return None if outcome.ok else outcome.message
 
 
-def _still_confirmed(meta, family, address, now) -> bool:
-    """A lookup named exactly this address within SERVER_IP_MAX_AGE. No record,
-    or one about another address, does not count."""
-    try:
-        seen = meta["confirmed"][family]
-        return seen["address"] == address and timedelta(0) <= now - store.parse_iso(seen["at"]) < SERVER_IP_MAX_AGE
-    except (KeyError, TypeError, ValueError):
-        return False
+def _confirmations(meta, family, addresses, now) -> dict:
+    """{address: when a lookup last named it} for these addresses. One without
+    a usable record is left out, so it is not kept."""
+    out = {}
+    for address in addresses:
+        try:
+            at = store.parse_iso(meta["confirmed"][family][address])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if at <= now:
+            out[address] = at
+    return out
+
+
+def _addresses_to_protect(stored, seen, now) -> list:
+    """The stored addresses still recent enough plus a newly seen one, which
+    goes first. The order of known ones never changes, so two alternating
+    addresses cause no write."""
+    newest = max(seen, key=seen.get, default=None)
+    kept = [a for a in seen if now - seen[a] < (SERVER_IP_MAX_AGE if a == newest else SERVER_IP_PREVIOUS_AGE)]
+    kept = sorted(kept, key=seen.get, reverse=True)[:serverip.MAX_ADDRESSES]
+    return [a for a in kept if a not in stored] + [a for a in stored if a in kept]
 
 
 def server_ip_tick(session=None, now=None) -> str:
     """Look the address up when due, one worker at a time and never under
-    caddyfile_lock(). A failed lookup keeps the last address for SERVER_IP_MAX_AGE."""
+    caddyfile_lock()."""
     if not (config.BANS_ENABLED and config.BANS_PROTECT_SERVER_IP):
         if config.BANS_ENABLED and serverip.load() != serverip.empty():
             _store_server_ip(serverip.empty())
@@ -911,22 +937,25 @@ def server_ip_tick(session=None, now=None) -> str:
         now = now or store.utc_now()
         session = session or serverip.new_session()
         stored, meta = serverip.load(), _server_ip_meta()
-        found, confirmed, errors = serverip.empty(), {}, {}
+        wanted, confirmed, looked_up, errors = {}, {}, [], {}
         for family in serverip.FAMILIES:
+            seen = _confirmations(meta, family, stored[family], now)
             try:
-                found[family] = serverip.fetch(session, family)
-                confirmed[family] = {"address": found[family], "at": store.iso(now)}
+                address = serverip.fetch(session, family)
+                seen[address] = now
+                looked_up.append((family, address))
             except serverip.LookupFailed as e:
                 errors[family] = str(e)
-                if stored[family] and _still_confirmed(meta, family, stored[family], now):
-                    found[family], confirmed[family] = stored[family], meta["confirmed"][family]
+            wanted[family] = _addresses_to_protect(stored[family], seen, now)
+            confirmed[family] = {a: store.iso(at) for a, at in seen.items()}
         # A family this server simply does not have is not a failure.
         error = "; ".join(e for f, e in errors.items() if stored[f] or len(errors) == len(serverip.FAMILIES)) or None
-        changed = found != stored
-        failed = _store_server_ip(found) if changed else None
-        if failed:                          # the old addresses are still the stored ones
-            confirmed = meta.get("confirmed")
-        doc = {"checked_at": store.iso(store.utc_now()), "confirmed": confirmed, "last_error": (failed or error or "")[:300] or None}
+        changed = wanted != stored
+        failed = _store_server_ip(wanted) if changed else None
+        active = stored if failed else wanted
+        doc = {"checked_at": store.iso(store.utc_now()), "last_error": (failed or error or "")[:300] or None,
+               "confirmed": {f: {a: at for a, at in confirmed[f].items() if a in active[f]} for f in serverip.FAMILIES},
+               "unprotected": [a for f, a in looked_up if a not in active[f]]}
         try:
             fsio.atomic_write(SERVER_IP_CHECK_PATH, json.dumps(doc, sort_keys=True).encode(), 0o600)
         except OSError as e:

@@ -217,14 +217,17 @@ services:
         # ban for as long as it retries, so they are dropped here:
         #   caddy_console_blocked   set by the console's ban files and country policy
         #   an active decision      any other bouncer (for example plugin mode) refused it
+        # Every line of a never-banned address (caddy_console_protected: this server's own
+        # IP, the never-ban list) is dropped too, so CrowdSec never decides against it.
         # A separate parser: CrowdSec skips a node's statics for every line its own
         # whitelist does not match, which would turn off the fields above.
         name: caddy-console/caddy-ban-responses
-        description: "Ignore the 403s a banned client gets because it is banned"
+        description: "Ignore the 403s a banned client gets because it is banned, and never-banned addresses"
         filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && evt.Unmarshaled.caddy.request != nil"
         whitelist:
-          reason: "403 answered by an existing ban, not by the application"
+          reason: "a never-banned address, or a 403 answered by an existing ban"
           expression:
+            - "get(evt.Unmarshaled.caddy, 'caddy_console_protected') != nil"
             - "evt.Meta.http_status == '403' && get(evt.Unmarshaled.caddy, 'caddy_console_blocked') != nil"
             - "evt.Meta.http_status == '403' && GetActiveDecisionsCount(evt.Meta.source_ip) > 0"
         PARSER

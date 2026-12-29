@@ -15,7 +15,7 @@ import tests._env as env
 from tests import _bans, _crowdsec
 
 from src import audit, config
-from src.bans import fsio, protected, render, serverip, service, store
+from src.bans import fsio, profile, protected, render, serverip, service, store
 
 SITE = ("example.com {{\n\timport {d}/bans-manual*.caddy\n\timport {d}/bans-crowdsec*.caddy\n"
         "\trespond 200\n}}\n").format(d=env.BANS_DIR)
@@ -92,14 +92,23 @@ class StateTest(unittest.TestCase):
         _bans.reset()
 
     def test_round_trip_and_damaged_files_protect_nothing(self):
-        self.assertEqual(serverip.load(), {"v4": None, "v6": None})
-        fsio.atomic_write(serverip.PATH, serverip.dumps({"v4": HOME, "v6": "2001:4860:1:2::/64"}), 0o600)
-        self.assertEqual([str(n) for n in serverip.networks(serverip.load())], [HOME + "/32", "2001:4860:1:2::/64"])
+        self.assertEqual(serverip.load(), {"v4": [], "v6": []})
+        stored = {"v4": [HOME, MOVED], "v6": ["2001:4860:1:2::/64"]}
+        fsio.atomic_write(serverip.PATH, serverip.dumps(stored), 0o600)
+        self.assertEqual(serverip.load(), stored)
+        self.assertEqual([str(n) for n in serverip.networks(stored)], [HOME + "/32", MOVED + "/32", "2001:4860:1:2::/64"])
         for broken in (b"{", b"[]", b'{"version":1,"v4":"0.0.0.0/0","v6":null}', b'{"version":1,"v4":"8.0.0.0/8","v6":null}',
-                       b'{"version":1,"v4":null,"v6":"::/0"}', b'{"version":2,"v4":"8.8.8.8","v6":null}'):
+                       b'{"version":1,"v4":null,"v6":"::/0"}', b'{"version":3,"v4":["8.8.8.8"],"v6":[]}',
+                       b'{"version":2,"v4":"8.8.8.8","v6":[]}', b'{"version":2,"v4":["8.0.0.0/8"],"v6":[]}',
+                       b'{"version":2,"v4":[null],"v6":[]}',
+                       b'{"version":2,"v4":["8.8.8.1","8.8.8.2","8.8.8.3","8.8.8.4","8.8.8.5"],"v6":[]}'):
             with self.subTest(broken=broken):
                 fsio.atomic_write(serverip.PATH, broken, 0o600)
-                self.assertEqual(serverip.load(), {"v4": None, "v6": None})
+                self.assertEqual(serverip.load(), {"v4": [], "v6": []})
+
+    def test_the_first_release_wrote_one_address_per_family(self):
+        fsio.atomic_write(serverip.PATH, b'{"version":1,"v4":"8.8.8.8","v6":null}', 0o600)
+        self.assertEqual(serverip.load(), {"v4": [HOME], "v6": []})
 
 
 class ServiceTest(unittest.TestCase):
@@ -120,6 +129,12 @@ class ServiceTest(unittest.TestCase):
         """A tick that is due now."""
         with mock.patch.object(service, "server_ip_due", lambda *a: True):
             return service.server_ip_tick(session=Session(**answers), now=now)
+
+    def age_check(self, seconds):
+        with open(service.SERVER_IP_CHECK_PATH, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc["checked_at"] = store.iso(store.utc_now() - timedelta(seconds=seconds))
+        fsio.atomic_write(service.SERVER_IP_CHECK_PATH, json.dumps(doc).encode(), 0o600)
 
     def loads(self):
         return sum(1 for c in self.caddy.calls if c[0] == "load")
@@ -143,13 +158,69 @@ class ServiceTest(unittest.TestCase):
         r = service.apply_crowdsec([_crowdsec.accepted(HOME, 1)], snapshot=True)
         self.assertEqual(r.protected, {"server": 1})
 
-    def test_a_new_address_replaces_the_old_one(self):
+    def test_a_new_address_replaces_the_old_one_after_an_hour(self):
         service.add_ban({"value": "203.0.113.9", "duration": "24h"}, ACTOR, None)
-        path = render.SOURCES["manual"].path
-        self.tick(v4=trace(HOME))
-        self.assertEqual(self.tick(v4=trace(MOVED)), "updated")
+        path, now = render.SOURCES["manual"].path, store.utc_now()
+        self.tick(v4=trace(HOME), now=now)
+        self.assertEqual(self.tick(v4=trace(MOVED), now=now + timedelta(minutes=5)), "updated")
+        self.assertEqual(serverip.load()["v4"], [MOVED, HOME])
         self.assertIn(MOVED, exclusion(path))
+        self.assertIn(HOME, exclusion(path))
+        self.assertEqual(self.tick(v4=trace(MOVED), now=now + timedelta(minutes=61)), "updated")
+        self.assertEqual(serverip.load()["v4"], [MOVED])
         self.assertNotIn(HOME, exclusion(path))
+
+    def test_two_internet_lines_stay_protected_without_reloading(self):
+        service.add_ban({"value": "203.0.113.9", "duration": "24h"}, ACTOR, None)
+        now = store.utc_now()
+        self.tick(v4=trace(HOME), now=now)
+        self.tick(v4=trace(MOVED), now=now + timedelta(minutes=5))
+        before = self.loads()
+        for i in range(2, 40):
+            self.assertEqual(self.tick(v4=trace((HOME, MOVED)[i % 2]), now=now + timedelta(minutes=5 * i)), "current")
+        self.assertEqual(self.loads(), before)
+        self.assertEqual(sorted(serverip.load()["v4"]), [HOME, MOVED])
+
+    def test_a_pool_of_addresses_is_capped(self):
+        now = store.utc_now()
+        for i in range(1, 8):
+            self.tick(v4=trace(f"8.8.8.{i}"), now=now + timedelta(minutes=i))
+        self.assertEqual(serverip.load()["v4"], ["8.8.8.7", "8.8.8.6", "8.8.8.5", "8.8.8.4"])
+
+    def test_an_outage_keeps_only_the_newest_address_past_an_hour(self):
+        now = store.utc_now()
+        self.tick(v4=trace(HOME), now=now)
+        self.tick(v4=trace(MOVED), now=now + timedelta(minutes=5))
+        self.tick(now=now + timedelta(hours=5))
+        self.assertEqual(serverip.load()["v4"], [MOVED])
+
+    def test_a_failed_check_is_retried_soon(self):
+        self.assertEqual(self.tick(v4=trace(HOME)), "updated")
+        self.age_check(60)
+        self.assertFalse(service.server_ip_due())
+        self.assertEqual(self.tick(), "failed")
+        self.assertFalse(service.server_ip_due())
+        self.age_check(60)
+        self.assertTrue(service.server_ip_due())
+
+    def test_an_address_that_could_not_be_saved_is_named(self):
+        self.tick(v4=trace(HOME))
+        with mock.patch.object(service, "_store_server_ip", lambda addresses: "caddy is down"):
+            self.tick(v4=trace(MOVED))
+        info = service.server_ip_info()
+        self.assertEqual((info["addresses"], info["unprotected"]), ([HOME], [MOVED]))
+        self.tick(v4=trace(MOVED))
+        self.assertEqual(service.server_ip_info()["unprotected"], [])
+
+    def test_missing_ipv6_is_reported_only_where_visitors_can_have_one(self):
+        self.tick(v4=trace(HOME))
+        self.assertFalse(service.server_ip_info()["ipv6_missing"])
+        proxied = profile.Profile(mode="cloudflare-proxied")
+        with mock.patch.object(profile, "load_or_default", lambda *a, **k: proxied):
+            self.assertTrue(service.server_ip_info()["ipv6_missing"])
+        self.tick(v4=trace(HOME), v6=trace("2001:4860:1:2::5"))
+        with mock.patch.object(profile, "load_or_default", lambda *a, **k: proxied):
+            self.assertFalse(service.server_ip_info()["ipv6_missing"])
 
     def test_an_unchanged_address_writes_and_reloads_nothing(self):
         service.add_ban({"value": "203.0.113.9", "duration": "24h"}, ACTOR, None)
@@ -162,27 +233,27 @@ class ServiceTest(unittest.TestCase):
         now = store.utc_now()
         self.tick(v4=trace(HOME), now=now)
         self.assertEqual(self.tick(now=now + timedelta(days=1)), "failed")
-        self.assertEqual(serverip.load()["v4"], HOME)
+        self.assertEqual(serverip.load()["v4"], [HOME])
         info = service.server_ip_info()
         self.assertEqual(info["addresses"], [HOME])
         self.assertTrue(info["last_error"])
         self.assertEqual(self.tick(now=now + timedelta(days=8)), "updated")
-        self.assertIsNone(serverip.load()["v4"])
+        self.assertEqual(serverip.load()["v4"], [])
 
     def test_only_a_confirmation_of_the_stored_address_extends_it(self):
         now = store.utc_now()
         self.tick(v4=trace(HOME), now=now)
         with mock.patch.object(service, "_store_server_ip", lambda addresses: "caddy is down"):
             self.assertEqual(self.tick(v4=trace(MOVED), now=now + timedelta(days=6)), "failed")
-        self.assertEqual(serverip.load()["v4"], HOME)
+        self.assertEqual(serverip.load()["v4"], [HOME])
         self.assertEqual(self.tick(now=now + timedelta(days=8)), "updated")
-        self.assertIsNone(serverip.load()["v4"])
+        self.assertEqual(serverip.load()["v4"], [])
 
     def test_an_address_with_no_confirmation_on_record_is_not_kept(self):
         self.tick(v4=trace(HOME))
         os.remove(service.SERVER_IP_CHECK_PATH)
         self.assertEqual(self.tick(), "updated")
-        self.assertIsNone(serverip.load()["v4"])
+        self.assertEqual(serverip.load()["v4"], [])
 
     def test_no_ipv6_is_normal_not_a_failure(self):
         self.assertEqual(self.tick(v4=trace(HOME)), "updated")
@@ -239,6 +310,7 @@ class BlockedMarkerTest(unittest.TestCase):
                 return f.read()
         parser = read("crowdsec/parsers/s02-enrich/caddy-console-safe-fields.yaml")
         self.assertIn(f"'{render.BLOCKED_FIELD}'", parser)
+        self.assertIn(f"'{render.PROTECTED_FIELD}'", parser)
         # CrowdSec skips a node's statics on lines its own whitelist does not
         # match, so the two must stay separate YAML documents.
         fields, ban_responses = parser.split("\n---\n")
