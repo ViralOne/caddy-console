@@ -19,7 +19,8 @@ const one = (s, o) => table([s], o).rows[0];
 check('each site is one row with a cell per policy', () => {
   const t = table([site('a.com', 'enforced', 'imported_empty')]);
   assert.deepEqual(t.columns.map(c => c.label), ['CrowdSec bans', 'Manual bans']);
-  assert.deepEqual(t.rows[0].cells.map(c => [c.label, c.tone, c.note, c.action]), [['Enforced', 'ok', '', null], ['Enforced', 'ok', 'No active bans', null]]);
+  assert.deepEqual(t.rows[0].cells.map(c => [c.label, c.tone, c.note, c.action]), [['Enforced', 'ok', '', null], ['Enforced', 'ok', '', null]]);
+  assert.equal(t.rows[0].cells[1].detail, 'Imported. No bans are active right now.');
 });
 check('a missing import offers one action: insert, or copy for a site outside the Caddyfile', () => {
   const r = one(site('a.com', NOT, 'enforced'));
@@ -107,6 +108,11 @@ check('a stored level for a host that left Caddy stays, so it can be removed', (
   const t = table([site('a.com', 'enforced', 'enforced')], { levels: { 'old.com': 'relaxed' } });
   assert.deepEqual([t.rows[1].gone, t.rows[1].hosts], [true, [{ host: 'old.com', level: 'relaxed', kind: 'gone' }]]);
   assert.equal(table([site('a.com', 'enforced', 'enforced')], { levels: { 'old.com': 'relaxed' }, sensitivity: false }).rows.length, 1);
+});
+check('sites follow the Caddyfile, then the ones outside it, then hosts that are gone', () => {
+  const at = (h, line) => site(h, 'enforced', 'enforced', { line });
+  const t = table([at('c.com', 30), at('ext.com', null), at('a.com', 5), at('b.com', 12)], { levels: { 'old.com': 'off' } });
+  assert.deepEqual(t.rows.map(r => r.hosts[0].host), ['a.com', 'b.com', 'c.com', 'ext.com', 'old.com']);
 });
 check('filters and search narrow the rows, and the counts match them', () => {
   const { rows } = table([site('a.com', 'enforced', 'enforced'), site('b.com', NOT, 'enforced'), site('c.com', 'management', 'management')], { levels: { 'a.com': 'relaxed' } });

@@ -386,7 +386,7 @@ check('country state: off, unconfirmed Cloudflare, live mismatch, healthy', () =
 check('country rows have their own labels and never count as ban enforcement', () => {
   assert.equal(M.siteStatus({ status: 'enforced' }, 'country').label, 'Enforced');
   assert.equal(M.siteStatus({ status: 'imported_empty' }, 'country').label, 'Imported, policy off');
-  assert.equal(M.siteStatus({ status: 'imported_empty' }).note, 'No active bans');
+  assert.match(M.siteStatus({ status: 'imported_empty' }).detail, /No bans are active/);
   assert.match(M.siteStatus({ status: 'not_imported' }, 'country').detail, /country policy/);
   const only = { available: true, caddy: { reachable: true }, sources: {}, sites: [{ policies: { manual: { status: 'not_imported' }, country: { status: 'enforced' } } }] };
   assert.equal(M.overallState(only, 0).title, 'No site imports the ban list');

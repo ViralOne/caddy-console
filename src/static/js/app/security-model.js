@@ -340,8 +340,7 @@ const SITE = {
 
 // What the row shows under the label when the full detail would be too long or is not a problem.
 const SITE_NOTES = {
-  enforced: '', not_imported: '', management: '',
-  imported_empty: 'No active bans',
+  enforced: '', not_imported: '', management: '', imported_empty: '',
   enforced_pre_handler: 'It may redirect or ask for sign-in before the ban check.',
   caddy_unreachable: 'The admin API did not answer.',
 };
@@ -354,6 +353,7 @@ export function siteStatus(site, source = 'manual') {
   if (site.status === 'enforced_pre_handler' && before) label = `Enforced after ${before}`;
   const detail = {
     enforced_pre_handler: `These run before the ban check: ${before}. They do not serve the application, but they may redirect or contact an auth service first.`,
+    imported_empty: source === 'country' ? 'Imported, but the country policy is off.' : 'Imported. No bans are active right now.',
     not_imported: source === 'country' ? 'This site does not import the country policy.' : 'This site does not import the ban list.',
     not_loaded: 'Save & Reload to load this site into Caddy.',
     caddy_unreachable: 'The Caddy admin API did not answer, so whether this site enforces the ban list cannot be checked. The import line on disk is shown as it is.',
@@ -361,7 +361,7 @@ export function siteStatus(site, source = 'manual') {
     management_imported: 'A ban that matches your address would block the console itself. Remove the import line from this site in the editor, then Save & Reload.',
     plugin_unprotected: 'The crowdsec handler runs here without import protect_crowdsec, so private, Docker and BANS_NEVER addresses reach the plugin. Replace the crowdsec line with import protect_crowdsec, then Save & Reload.',
   }[site.status] || site.detail || '';
-  const note = source === 'country' && site.status === 'imported_empty' ? '' : SITE_NOTES[site.status] ?? detail;
+  const note = SITE_NOTES[site.status] ?? detail;
   return { label, tone, detail, note };
 }
 

@@ -68,7 +68,9 @@ function hostRows(site, levels, isConsole) {
 
 /** { columns, rows }. `sensitivity` is false when CrowdSec is off: no levels then. */
 export function siteTable(sites, { sources = {}, levels, plugin = null, sensitivity = false } = {}) {
-  const list = (sites || []).map(s => ({ ...s, policies: s.policies || { manual: s } }));
+  // Caddy reports routes in its own matching order; the Caddyfile's order is the one people know.
+  const list = (sites || []).map(s => ({ ...s, policies: s.policies || { manual: s } }))
+    .sort((a, b) => (a.line || Infinity) === (b.line || Infinity) ? 0 : (a.line || Infinity) - (b.line || Infinity));
   const crowdsec = ['crowdsec', 'plugin'].some(n => sources[n] || list.some(s => !absent(s.policies[n])));
   const columns = BAN_COLUMNS.filter(c => c.key !== 'crowdsec' || crowdsec);
   if (list.some(s => s.policies.country)) columns.push(COUNTRY_COLUMN);

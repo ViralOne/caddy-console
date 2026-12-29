@@ -55,7 +55,7 @@ function LevelCell({ h: host, disabled, onSave }) {
     select: () => html`<label><span class="sr">CrowdSec sensitivity for ${host.host}</span>
       <${Select} value=${host.level} options=${SENSITIVITY} disabled=${disabled} onChange=${e => onSave(host.host, e.currentTarget.value)} /></label>`,
     needs: () => html`<span class="muted">Needs CrowdSec bans${host.level !== 'standard' && ` (set to ${label})`}</span>`,
-    wildcard: () => html`<span class="muted">Standard</span><span class="sst-note">Fixed for wildcards: it would also apply to sites with their own name.</span>`,
+    wildcard: () => html`<span class="muted" title="A level set here would also apply to sites with their own name">Standard, fixed for wildcards</span>`,
     gone: () => html`<div class="sst-cell"><span>${label}</span><button class="btn sm" type="button" disabled=${disabled} aria-label=${`Remove the level of ${host.host}`} onClick=${() => onSave(host.host, 'standard')}>Remove</button></div>`,
     none: () => html`<span class="muted">—</span>`,
   }[host.kind];
