@@ -206,6 +206,33 @@ def cmd_unprotect(ip):
     print(f"{ip}: never banned, no decision")
 
 
+def cmd_sensitivity(off_ip, few_ip, many_ip):
+    """Off never bans; relaxed tolerates what bans 203.0.113.61, but not five times that."""
+    s = console_session()
+
+    def level(value):
+        r = s.put(CONSOLE + "/api/security/detection", json={"host": CS, "level": value}, timeout=30)
+        if r.status_code != 200:
+            fail(f"sensitivity {value} answered {r.status_code}: {r.text[:300]}")
+
+    def pages(ip, n):
+        for i in range(n):
+            get(CS, f"/page-{i}", ip=ip)
+    level("off")
+    pages(off_ip, 100)
+    level("relaxed")
+    pages(few_ip, 45)
+    pages(many_ip, 100)
+    # The log is read in order: once the last address is banned, the others were judged.
+    wait(lambda: "caddy-console/http-probing-relaxed" in {d.get("scenario") for d in decisions(many_ip)}, 90,
+         f"the relaxed probing rule for {many_ip}")
+    level("standard")
+    for ip in (off_ip, few_ip):
+        if decisions(ip):
+            fail(f"{ip} was banned: {decisions(ip)}")
+    print(f"sensitivity: off {off_ip} and relaxed {few_ip} not banned, {many_ip} banned by the relaxed rule")
+
+
 def cmd_wait_decisions():
     for ip, scenario in EXPECT.items():
         wait(lambda: scenario in {d.get("scenario") for d in decisions(ip)}, 180, f"{scenario} for {ip}")

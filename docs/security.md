@@ -130,6 +130,7 @@ the server, its [public IP](#this-servers-own-public-ip) is already covered;
 **put any other stable address you use in `BANS_NEVER`** (or add it under **Never ban** in Security).
 
 **Never ban** in Security (or "Never ban this IP" in the Explore IP popover) manages a list in `BACKUP_DIR/allowlist.json` (at most 500 IPs/CIDRs, no wider than `/8` or `/32` for IPv6; `GET`/`POST /api/security/allowlist`, `DELETE /api/security/allowlist/<id>`).
+An entry lasts 4, 8, 12 or 24 hours, or never expires (`duration`: `4h`, `8h`, `12h`, `24h`, `never`; default `never`). Expired entries are removed within a minute, and bans covering them apply again.
 Each change regenerates every policy that repeats the exclusion (manual, CrowdSec, plugin route, country policy) in one transaction and one reload; new bans and CrowdSec decisions overlapping an entry are refused, and existing bans it covers are marked "protected by allowlist" and stop being enforced.
 Entries overlapping the Cloudflare edge are accepted but never rendered into an exclusion. A corrupt `allowlist.json` keeps the last generated policies and pauses every policy change until you fix or remove it.
 
@@ -407,6 +408,32 @@ comes from a protected address, for example from an infected device at home.
 After upgrading to a console with either field, update the parser too: copy the new
 `caddy-console-safe-fields.yaml` (or the whole NAS stack file) and recreate the
 CrowdSec container.
+
+### CrowdSec sensitivity per site
+
+Two rules also ban ordinary visitors of busy apps. Security sets them per site:
+
+| Level | Many pages (`http-crawl-non_statics`) | Many errors (`http-probing`) |
+|---|---|---|
+| Standard | 40 different pages, faster than 2 per second | 10 different 400/403/404, faster than 1 every 10 s |
+| Relaxed | 200 pages | 50 errors |
+| Off | never bans | never bans |
+
+Every other rule (password guessing, exploits, sensitive files, scanners) stays
+on at every level. A wildcard site (`*.example.com`) keeps the standard rules. The site must import the CrowdSec ban file or
+`protect_crowdsec`: that is what writes the level to the access log
+(`caddy_console_rules`). CrowdSec needs two files that act on it,
+`crowdsec/parsers/s02-enrich/zz-caddy-console-sensitivity.yaml` and
+`crowdsec/scenarios/caddy-console-relaxed.yaml`. The NAS stack files and the
+overlay include them; recreate the CrowdSec container after upgrading. Without
+them every site keeps the standard rules. The levels are stored in
+`BACKUP_DIR/detection.json` (`PUT /api/security/detection`).
+
+### Why was an address banned?
+
+Each CrowdSec row in **IP bans** says what its rule counts, and **Show requests**
+opens Explore with that address in the hour before the ban. The console learns
+of a decision when it syncs, so the ban itself can be up to a minute older.
 
 ### Origins and capacity
 

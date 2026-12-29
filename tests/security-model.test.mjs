@@ -445,12 +445,29 @@ check('serverIpText says what is protected, what failed and nothing when off', (
   assert.equal(M.protectedLabel('server'), "this server's public IP");
 });
 check('allowlistPayload trims, requires a single value and caps the note', () => {
-  assert.deepEqual(M.allowlistPayload({ value: ' 198.51.100.7 ', note: ' home ' }), { value: '198.51.100.7', note: 'home' });
-  assert.deepEqual(M.allowlistPayload({ value: '10.0.0.0/8' }), { value: '10.0.0.0/8', note: '' });
+  assert.deepEqual(M.allowlistPayload({ value: ' 198.51.100.7 ', note: ' home ' }), { value: '198.51.100.7', note: 'home', duration: 'never' });
+  assert.deepEqual(M.allowlistPayload({ value: '10.0.0.0/8' }), { value: '10.0.0.0/8', note: '', duration: 'never' });
+  assert.equal(M.allowlistPayload({ value: '1.2.3.4', duration: '8h' }).duration, '8h');
+  assert.throws(() => M.allowlistPayload({ value: '1.2.3.4', duration: '7y' }), /duration/);
   assert.throws(() => M.allowlistPayload({ value: '  ' }), /Enter an IP/);
   assert.throws(() => M.allowlistPayload({ value: '1.2.3.4 5.6.7.8' }), /single/);
   assert.throws(() => M.allowlistPayload({ value: '1.2.3.4', note: 'x'.repeat(201) }), /200 characters/);
   assert.throws(() => M.allowlistPayload({ value: '1.2.3.4', note: 'a\nb' }), /single line/);
+});
+check('evidenceUrl opens the hour before a ban, for single addresses only', () => {
+  const at = Date.parse('2026-01-01T12:00:00Z') / 1000;
+  const p = new URLSearchParams(M.evidenceUrl({ value: '203.0.113.9', created_at: '2026-01-01T12:00:00Z' }).split('?')[1]);
+  assert.deepEqual([p.get('q'), +p.get('from'), +p.get('to')], ['client:203.0.113.9', at - 3600, at + 300]);
+  assert.equal(M.evidenceUrl({ value: '203.0.113.0/24', created_at: '2026-01-01T12:00:00Z' }), '');
+  assert.equal(M.evidenceUrl({ value: '203.0.113.9', created_at: 'x' }), '');
+});
+check('sensitivityRows lists each host once, skips the console and keeps stored ones', () => {
+  assert.deepEqual(M.sensitivityRows([{ hosts: ['b.com'] }, { hosts: ['a.com'], policies: { crowdsec: { status: 'enforced' } } }, { hosts: ['console.com'], status: 'management' }], { 'a.com': 'off', 'old.com': 'relaxed' }),
+    [{ host: 'a.com', level: 'off', wildcard: false, note: '' }, { host: 'b.com', level: 'standard', wildcard: false, note: 'No effect until this site imports the CrowdSec ban list' }, { host: 'old.com', level: 'relaxed', wildcard: false, note: 'Not in Caddy' }]);
+  assert.deepEqual(M.sensitivityRows([{ hosts: ['*.a.com'], policies: { crowdsec: { status: 'enforced' } } }], {}),
+    [{ host: '*.a.com', level: 'standard', wildcard: true, note: 'Not available for a wildcard: it would also apply to sites with their own name' }]);
+  assert.match(M.ruleText('crowdsecurity/http-probing'), /More than 10/);
+  assert.equal(M.ruleText('constructor'), '');
 });
 check('allowlistRows sorts newest first and fills defaults', () => {
   const rows = M.allowlistRows([

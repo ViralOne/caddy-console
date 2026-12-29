@@ -3,6 +3,7 @@
 // text children, never as HTML.
 
 import { absoluteTime, relativeTime } from './format.js';
+import { setTermState } from './explore-query.js';
 
 export const DURATIONS = [
   { id: '4h', label: '4 hours' },
@@ -11,6 +12,66 @@ export const DURATIONS = [
   { id: 'permanent', label: 'Permanent' },
 ];
 export const REASON_MAX = 500;
+
+export const ALLOW_DURATIONS = [
+  { id: '4h', label: '4 hours' },
+  { id: '8h', label: '8 hours' },
+  { id: '12h', label: '12 hours' },
+  { id: '24h', label: '24 hours' },
+  { id: 'never', label: 'Never expires' },
+];
+
+// What each CrowdSec rule counts, from the hub's own definitions. Unlisted rules get no text.
+const RULES = {
+  'crowdsecurity/http-crawl-non_statics': 'More than 40 different pages on one site, faster than 2 per second.',
+  'crowdsecurity/http-probing': 'More than 10 different pages on one site that answered 400, 403 or 404, faster than 1 every 10 seconds.',
+  'crowdsecurity/http-generic-bf': 'More than 5 failed sign-ins, faster than 1 every 10 seconds.',
+  'LePresidente/http-generic-401-bf': 'More than 5 form posts to one page that answered 401, faster than 1 every 10 seconds.',
+  'LePresidente/http-generic-403-bf': 'More than 5 form posts that answered 403, faster than 1 every 10 seconds.',
+  'crowdsecurity/http-admin-interface-probing': 'More than 2 known admin pages that do not exist or are forbidden.',
+  'crowdsecurity/http-sensitive-files': 'More than 4 requests for sensitive files such as .git, .env or .log.',
+  'crowdsecurity/http-bad-user-agent': 'A User-Agent known from scanners, more than once a minute.',
+  'caddy-console/http-crawl-relaxed': 'More than 200 different pages on one site with relaxed rules, faster than 2 per second.',
+  'caddy-console/http-probing-relaxed': 'More than 50 different pages on one relaxed site that answered 400, 403 or 404, faster than 1 every 10 seconds.',
+};
+export const ruleText = (scenario) => (Object.hasOwn(RULES, scenario) ? RULES[scenario] : '');
+
+export const SENSITIVITY = [
+  { id: 'standard', label: 'Standard' },
+  { id: 'relaxed', label: 'Relaxed' },
+  { id: 'off', label: 'Off' },
+];
+export const SENSITIVITY_ROWS = [
+  { k: 'Standard', v: 'Ban after 40 different pages (faster than 2 per second) or 10 different errors (faster than 1 every 10 seconds).' },
+  { k: 'Relaxed', v: 'The same rules with 5 times the room: 200 pages or 50 errors.' },
+  { k: 'Off', v: 'These two rules never ban on this site.' },
+];
+
+/** One row per hostname of every site, with its level. A stored host that is gone from Caddy stays, so it can be reset. */
+export function sensitivityRows(sites, levels) {
+  const stored = levels || {};
+  const own = (sites || []).filter(s => !String(s.status || '').startsWith('management'));
+  const hostsOf = (list) => list.flatMap(s => s.hosts || []);
+  const live = hostsOf(own);
+  const covered = hostsOf(own.filter(s => ['crowdsec', 'plugin'].some(n => ENFORCES.includes(s.policies?.[n]?.status))));
+  const note = (host) => (host.includes('*') ? 'Not available for a wildcard: it would also apply to sites with their own name' : !live.includes(host) ? 'Not in Caddy' : covered.includes(host) ? '' : 'No effect until this site imports the CrowdSec ban list');
+  return [...new Set([...live, ...Object.keys(stored)])].sort()
+    .map(host => ({ host, level: stored[host] || 'standard', wildcard: host.includes('*'), note: note(host) }));
+}
+
+const EVIDENCE_BEFORE = 3600;
+const EVIDENCE_AFTER = 300;
+
+/** Explore, filtered to a banned address in the hour before its ban. '' for a range or a bad date. */
+export function evidenceUrl(record) {
+  const value = String(record?.value || '');
+  const at = Date.parse(record?.created_at) / 1000;
+  if (!value || value.includes('/') || !Number.isFinite(at)) return '';
+  const p = new URLSearchParams({ q: setTermState('', 'client', value, 'include') });
+  p.set('from', String(Math.floor(at - EVIDENCE_BEFORE)));
+  p.set('to', String(Math.ceil(at + EVIDENCE_AFTER)));
+  return '/explore?' + p;
+}
 
 const PROTECTED = {
   loopback: 'loopback', private: 'private network', link_local: 'link-local', cgnat: 'carrier-grade NAT',
@@ -117,21 +178,22 @@ export function serverIpText(info) {
 }
 
 /** The body of POST /api/security/allowlist; the server re-validates everything. */
-export function allowlistPayload({ value, note } = {}) {
+export function allowlistPayload({ value, note, duration = 'never' } = {}) {
   const v = String(value ?? '').trim();
   if (!v) throw new Error('Enter an IP address or CIDR range.');
   if (/\s/.test(v)) throw new Error('Enter a single IP address or CIDR range.');
   const n = String(note ?? '').trim();
   if ([...n].length > ALLOWLIST_NOTE_MAX) throw new Error(`Keep the note to ${ALLOWLIST_NOTE_MAX} characters.`);
   if (/[\u0000-\u001f]/.test(n)) throw new Error('The note must be a single line.');
-  return { value: v, note: n };
+  if (!ALLOW_DURATIONS.some(d => d.id === duration)) throw new Error('Choose a duration.');
+  return { value: v, note: n, duration };
 }
 
 /** Table rows for the operator's never-ban entries, newest first. */
 export function allowlistRows(entries, now = Date.now()) {
   return [...(entries || [])]
     .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
-    .map(e => ({ id: e.id, value: e.value, note: e.note || '', by: e.actor || 'unknown', created: createdCell(e.created_at, now) }));
+    .map(e => ({ id: e.id, value: e.value, note: e.note || '', by: e.actor || 'unknown', created: createdCell(e.created_at, now), expiry: expiryLabel(e.expires_at, now) }));
 }
 
 /** The tag text on a ban the policy no longer enforces because a protected entry covers it. */

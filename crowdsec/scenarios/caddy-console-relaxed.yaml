@@ -1,0 +1,38 @@
+# crowdsecurity/http-crawl-non_statics and crowdsecurity/http-probing with five
+# times the capacity, for sites set to "relaxed" in Caddy Console. They count
+# the lines parsers/s02-enrich/zz-caddy-console-sensitivity.yaml marked from the
+# access-log field 'caddy_console_rules'.
+type: leaky
+name: caddy-console/http-crawl-relaxed
+description: "Detect aggressive crawl on a site with relaxed rules"
+filter: "evt.Meta.caddy_console_rules == 'relaxed' && evt.Parsed.verb in ['GET', 'HEAD']"
+distinct: "evt.Parsed.file_name"
+leakspeed: 0.5s
+capacity: 200
+cache_size: 5
+groupby: "evt.Meta.source_ip + '/' + evt.Meta.target_fqdn"
+blackhole: 1m
+labels:
+  service: http
+  behavior: "http:crawl"
+  label: "Aggressive Crawl (relaxed)"
+  confidence: 1
+  spoofable: 0
+  remediation: true
+---
+type: leaky
+name: caddy-console/http-probing-relaxed
+description: "Detect probing on a site with relaxed rules"
+filter: "evt.Meta.caddy_console_rules == 'relaxed' && evt.Meta.http_status in ['404', '403', '400']"
+distinct: "evt.Meta.http_path"
+leakspeed: 10s
+capacity: 50
+groupby: "evt.Meta.source_ip + '/' + evt.Meta.target_fqdn"
+blackhole: 5m
+labels:
+  service: http
+  behavior: "http:scan"
+  label: "HTTP Probing (relaxed)"
+  confidence: 1
+  spoofable: 0
+  remediation: true

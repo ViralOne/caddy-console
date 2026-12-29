@@ -15,9 +15,10 @@ import { PluginSection } from './security-plugin.js';
 import { ClientIpSection } from './security-client-ip.js';
 import { CountrySection } from './security-country.js';
 import { AllowlistSection } from './security-allowlist.js';
+import { SensitivitySection } from './security-sensitivity.js';
 import { Alert, CodeLine, Empty, Field, KV, Mark, SectionHead, Select } from './security-ui.js';
 import {
-  BAN_FILTERS, CROWDSEC_WRITE_HINT, DURATIONS, SOURCE_LABELS, banPayload, banRows, bansHeader, count, crowdsecRowAction, filterCounts, filterRows, clientIpState, createdCell, crowdsecPath, crowdsecState, errorMessage, expiryLabel,
+  BAN_FILTERS, CROWDSEC_WRITE_HINT, DURATIONS, SOURCE_LABELS, banPayload, banRows, bansHeader, count, crowdsecRowAction, filterCounts, filterRows, clientIpState, createdCell, crowdsecPath, crowdsecState, errorMessage, evidenceUrl, expiryLabel, ruleText,
   outcomeText, overallState, staleNotice, HOST_RECOVERY_URL, pluginSiteActions, protectedLabel, protectedTagText, recoveryActionLabel, siteActions, siteStatus,
 } from './security-model.js';
 
@@ -155,15 +156,17 @@ function BanList({ rows, cs, stateVersion, onDone }) {
           const created = createdCell(r.created_at);
           const geo = r.geo ? [r.geo.country_code, r.geo.asn_org].filter(Boolean).join(' · ') : '';
           const act = crowdsecRowAction(r, cs);
+          const rule = r.source === 'crowdsec' ? ruleText(r.scenario) : '';
+          const evidence = evidenceUrl(r);
           return html`
             <tr key=${r.id} class=${r.expired ? 'is-expired' : ''}>
               <td class="c-addr"><span class="mono">${r.value}</span>${r.protected && html` <${ProtectedTag} category=${r.protected} />`}${geo && html`<span class="c-geo muted">${geo}</span>`}</td>
               <td data-label="Source">${r.notSyncing ? html`<${Mark} tone="warn" label=${r.sourceLabel} size=${13} />` : r.sourceLabel}</td>
-              <td class=${'c-reason' + (r.detail ? '' : ' is-empty')} data-label="Reason">${r.detail || html`<span class="muted">—</span>`}</td>
+              <td class=${'c-reason' + (r.detail ? '' : ' is-empty')} data-label="Reason">${r.detail || html`<span class="muted">—</span>`}${rule && html`<span class="c-geo muted">${rule}</span>`}</td>
               <td data-label="By">${r.by}</td>
               <td data-label="Created"><time title=${created.title}>${created.text}</time></td>
               <td data-label="Expiry">${r.expired ? html`<${Mark} tone="none" label="Expired, removed at the next cleanup" />` : expiryLabel(r.expires_at)}</td>
-              <td class="c-act">${r.source === 'manual'
+              <td class="c-act">${evidence && html`<a class="btn sm btn-quiet" href=${evidence} title="Its requests in the hour before the ban" aria-label=${'Show requests from ' + r.value}>Show requests</a> `}${r.source === 'manual'
                 ? html`<button class="btn sm" type="button" onClick=${() => unban(r)} aria-label=${'Unban ' + r.value}>Unban</button>`
                 : act.kind === 'unban'
                   ? html`<button class="btn sm" type="button" onClick=${() => unbanCrowdsec(r)} aria-label=${'Unban ' + r.value}>Unban</button>`
@@ -345,6 +348,7 @@ function App() {
       </section>
       ${cs?.enabled && html`<${CrowdSecSection} src=${cs} />`}
       ${plug && html`<${PluginSection} plugin=${plug} onCopy=${copy} onReapply=${reapplyPlugin} />`}
+      ${(cs?.enabled || plug) && html`<${SensitivitySection} sites=${status.sites} levels=${status.detection?.sites} writable=${writable} onDone=${load} />`}
       ${ip && html`<${ClientIpSection} key=${ip.mode + ':' + (ip.tunnel_peers || []).join()} info=${ip} onDone=${load} onCopy=${copy} />`}
       ${cp && html`<${CountrySection} key=${cp.updated_at || 'none'} info=${cp} onDone=${load} onCopy=${copy} />`}
 

@@ -18,6 +18,8 @@ BLOCKED_FIELD = "caddy_console_blocked"
 # that enforce CrowdSec's decisions. The same parser drops those lines, so
 # CrowdSec never decides against an address that is never blocked anyway.
 PROTECTED_FIELD = "caddy_console_protected"
+# The access-log field with a site's CrowdSec sensitivity (detection.py).
+RULES_FIELD = "caddy_console_rules"
 HEADER = "# Managed by Caddy Console. Do not edit; changes are overwritten.\n"
 
 
@@ -112,7 +114,17 @@ def _protected_lines(matcher, exclusion_tokens) -> list:
             f"log_append @{matcher} {PROTECTED_FIELD} 1\n"]
 
 
-def render_policy(source: PolicySource, prefixes, exclusion_tokens, limit=None) -> bytes:
+def _rules_lines(matcher, sites) -> list:
+    """sites: {host: level}, validated by detection.py."""
+    out = []
+    for level in sorted(set((sites or {}).values())):
+        hosts = sorted(h for h, v in sites.items() if v == level)
+        out += [f"@{matcher}_{level} host " + " ".join(hosts) + "\n",
+                f"log_append @{matcher}_{level} {RULES_FIELD} {level}\n"]
+    return out
+
+
+def render_policy(source: PolicySource, prefixes, exclusion_tokens, limit=None, sites=None) -> bytes:
     """limit=None skips the per-file check: the service gates capacity with
     check_capacity, which knows about every source (spec 2.5)."""
     if limit is not None and len(prefixes) > limit:
@@ -120,6 +132,7 @@ def render_policy(source: PolicySource, prefixes, exclusion_tokens, limit=None) 
     out = [HEADER, f"vars {source.marker} 1\n"]
     if source.name == "crowdsec":               # also without a ban: this is what prevents the first one
         out += _protected_lines("caddy_console_crowdsec_protected", exclusion_tokens)
+        out += _rules_lines("caddy_console_crowdsec_rules", sites)
     if prefixes:
         out += [
             f"@{source.matcher} {{\n",
@@ -164,7 +177,7 @@ class PluginRoute:
 PLUGIN = PluginRoute()
 
 
-def render_plugin_route(exclusion_tokens) -> bytes:
+def render_plugin_route(exclusion_tokens, sites=None) -> bytes:
     """The vars marker lets live JSON show which sites imported the snippet
     (matcher names do not survive adaptation); the matcher keeps every
     protected client away from the plugin, whatever LAPI decided."""
@@ -173,6 +186,7 @@ def render_plugin_route(exclusion_tokens) -> bytes:
         f"({PLUGIN.snippet}) {{\n",
         f"\tvars {PLUGIN.marker} 1\n",
         *("\t" + line for line in _protected_lines("caddy_console_plugin_protected", exclusion_tokens)),
+        *("\t" + line for line in _rules_lines("caddy_console_plugin_rules", sites)),
         f"\t@{PLUGIN.matcher} {{\n",
         "\t\tnot client_ip " + " ".join(exclusion_tokens) + "\n",
         "\t}\n",

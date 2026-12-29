@@ -76,6 +76,12 @@ def allowlist_delete(entry_id):
     return _reply(service.remove_allowlist(entry_id, _actor()))
 
 
+@security_bp.route("/api/security/detection", methods=["PUT"])
+@login_required
+def detection_put():
+    return _reply(service.set_detection(_payload(), _actor()))
+
+
 @security_bp.route("/api/bans", methods=["GET"])
 @login_required
 def list_bans():

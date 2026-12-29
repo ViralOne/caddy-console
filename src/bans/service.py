@@ -23,7 +23,7 @@ import requests as http_client
 from .. import audit, config, locks
 from ..geoip import geoip
 from ..routes.editor import caddyfile_lock
-from . import addr, allowlist, cfranges, country, countrydata, detect, fsio, lapi, lapimachine, plugin, pluginpolicy, profile, protected, render, scan, serverip, store, syncstate, txn
+from . import addr, allowlist, cfranges, country, countrydata, detect, detection, fsio, lapi, lapimachine, plugin, pluginpolicy, profile, protected, render, scan, serverip, store, syncstate, txn
 from . import caddy as caddy_admin
 
 AVAILABLE_TTL = 300.0
@@ -226,7 +226,7 @@ def protected_for(state, client=None, prof=None, allow=None, server=None):
     if client is not None:
         management.append(ipaddress.ip_network(client))
     prof = prof if prof is not None else profile.load_or_default()
-    entries = allow if allow is not None else allowlist.load_or_default()
+    entries = allow if allow is not None else allowlist.active(allowlist.load_or_default(), store.utc_now())
     if server is None:
         server = serverip.load() if config.BANS_PROTECT_SERVER_IP else serverip.empty()
     return protected.build(never=never_networks(), allowlist=allowlist.networks(entries),
@@ -300,8 +300,8 @@ def _plugin_active() -> bool:
             or os.path.exists(render.PLUGIN.path) or pluginpolicy.exists())
 
 
-def _plugin_changes(prot) -> list:
-    data = render.render_plugin_route(prot.exclusion_tokens())
+def _plugin_changes(prot, sites=None) -> list:
+    data = render.render_plugin_route(prot.exclusion_tokens(), detection.load() if sites is None else sites)
     return [txn.Change(render.PLUGIN.path, "policy", data, marker=render.PLUGIN.marker),
             txn.Change(pluginpolicy.PATH, "state", pluginpolicy.dumps(fsio.sha256_tag(data)),
                        owns=(render.PLUGIN.filename,))]
@@ -309,7 +309,7 @@ def _plugin_changes(prot) -> list:
 
 def plugin_route_current(state) -> bool:
     """The route file on disk equals what the current protected set renders."""
-    want = render.render_plugin_route(protected_for(state).exclusion_tokens())
+    want = render.render_plugin_route(protected_for(state).exclusion_tokens(), detection.load())
     return fsio.read_bytes(render.PLUGIN.path) == want
 
 
@@ -344,7 +344,7 @@ def _country_changes(policy, prof, prot, strict) -> list:
             txn.Change(country.PATH, "state", country.dumps(policy), owns=(render.COUNTRY.filename,))]
 
 
-def _aux_changes(prot, holds, prof=None, with_profile=False, country_candidate=None) -> list:
+def _aux_changes(prot, holds, prof=None, with_profile=False, country_candidate=None, sites=None) -> list:
     """Policies that hold no ban records but repeat the protected set or the
     profile: the plugin route and the trusted proxies file. Each is included
     whenever it is active, so one transaction always carries every dependent
@@ -352,7 +352,7 @@ def _aux_changes(prot, holds, prof=None, with_profile=False, country_candidate=N
     prof = prof if prof is not None else profile.load_or_default()
     changes = []
     if _plugin_active() and "plugin" not in holds:
-        changes += _plugin_changes(prot)
+        changes += _plugin_changes(prot, sites)
     if (with_profile or _profile_active()) and "cloudflare" not in holds:
         changes += _profile_changes(prof)
     if (country_candidate is not None or _country_active()) and "country" not in holds:
@@ -366,7 +366,8 @@ def _bans_present(state) -> bool:
             or any(os.path.exists(src.path) for src in render.active_sources(state).values()))
 
 
-def _candidates(state, prot, holds, now, *, prof=None, bans=True, with_profile=False, country_candidate=None) -> list:
+def _candidates(state, prot, holds, now, *, prof=None, bans=True, with_profile=False, country_candidate=None,
+                sites=None) -> list:
     """Every active source's candidate policy (held ones excepted) plus the
     state that embeds their hashes, then the record-less policies. Held
     sources still count toward BANS_MAX: their file stays loaded in Caddy.
@@ -375,6 +376,7 @@ def _candidates(state, prot, holds, now, *, prof=None, bans=True, with_profile=F
     it stores anything. bans=False (a profile or country change on an install
     that never stored a ban) renders only the record-less policies."""
     changes = []
+    sites = detection.load() if sites is None else sites
     if bans:
         sources = render.active_sources(state)
         render.check_capacity(render.capacity_counts(state.records, now), config.BANS_MAX)
@@ -383,12 +385,12 @@ def _candidates(state, prot, holds, now, *, prof=None, bans=True, with_profile=F
             if name in holds:
                 continue
             data = render.render_policy(src, render.effective_prefixes(state.records, now, name),
-                                        prot.exclusion_tokens())
+                                        prot.exclusion_tokens(), sites=sites)
             state.last_rendered_hashes[src.filename] = fsio.sha256_tag(data)
             changes.append(txn.Change(src.path, "policy", data, marker=src.marker))
             owns.append(src.filename)
         changes.append(txn.Change(store.STATE_PATH, "state", store.dumps(state), owns=tuple(owns)))
-    return changes + _aux_changes(prot, holds, prof, with_profile, country_candidate)
+    return changes + _aux_changes(prot, holds, prof, with_profile, country_candidate, sites)
 
 
 def _corrupt_version(e) -> str:
@@ -777,7 +779,7 @@ def _allowlist_transaction(actor, change, event):
     plugin route, the country policy) in one journal and one reload."""
     def prepare(state, corrupt):
         try:
-            entries, body = change(allowlist.load())
+            entries, body = change(allowlist.active(allowlist.load(), store.utc_now()))
         except allowlist.InputError as e:
             return _error(e.code, str(e), e.status)
         holds = {k: v for k, v in _holds(state).items()}
@@ -811,11 +813,13 @@ def add_allowlist(payload, actor):
     try:
         net = allowlist.validate_value(payload.get("value"))
         note = allowlist.validate_note(payload.get("note"))
+        lasts = allowlist.validate_duration(payload.get("duration"))
     except (addr.AddressError, allowlist.InputError) as e:
         return _error(e.code, str(e), getattr(e, "status", 400))
 
     def change(entries):
-        entries, entry = allowlist.add(entries, net, note, actor, store.iso(store.utc_now()))
+        now = store.utc_now()
+        entries, entry = allowlist.add(entries, net, note, actor, store.iso(now), store.iso(now + lasts) if lasts else None)
         return entries, {"entry": dataclasses.asdict(entry)}
     return _allowlist_transaction(actor, change, "allowlist_added")
 
@@ -827,6 +831,36 @@ def remove_allowlist(entry_id, actor):
             raise allowlist.InputError("not_found", "That never-ban entry no longer exists.", 404)
         return [e for e in entries if e.id != entry_id], {"entry": dataclasses.asdict(found)}
     return _allowlist_transaction(actor, change, "allowlist_removed")
+
+
+# --- per-site CrowdSec sensitivity (src/bans/detection.py) ----------------------------------
+
+def set_detection(payload, actor):
+    """PUT /api/security/detection: one site's level, with every policy carrying it in one reload."""
+    def prepare(state, corrupt):
+        try:
+            sites, host, level = detection.change(detection.load(), payload)
+        except detection.InputError as e:
+            return _error(e.code, str(e), 400)
+        holds = _holds(state)
+        try:
+            changes = _candidates(state, protected_for(state), holds, store.utc_now(), sites=sites)
+        except render.CapacityError as e:
+            return _error("capacity_exceeded", f"The ban files would exceed BANS_MAX ({e}).", 409)
+        changes.append(txn.Change(detection.PATH, "state", detection.dumps(sites)))
+        return _Plan(changes, actor, "detection", [("detection_changed", f"{host} {level}")],
+                     context=({"host": host, "level": level}, holds))
+
+    refused, plan, outcome = _locked_transaction(prepare)
+    if refused is not None:
+        return _refused_error(refused)
+    if outcome is None:
+        return plan
+    body, holds = plan.context
+    out = {**_outcome_body(outcome), **body}
+    if outcome.ok and holds:
+        out["held"] = sorted(holds)
+    return out, (200 if outcome.ok else outcome.http_status)
 
 
 # --- this server's own public IP (src/bans/serverip.py) -----------------------------------
@@ -1692,7 +1726,9 @@ def _plugin_status(live, state, holds, text) -> dict:
         return {"enabled": False}
     problem = plugin.admin_problem(live) if live is not None else None
     data = fsio.read_bytes(render.PLUGIN.path)
-    static = protected.build(never=never_networks(), allowlist=allowlist.networks(allowlist.load_or_default()),
+    # cscli would keep a temporary entry for good, so only permanent ones are suggested.
+    lasting = [e for e in allowlist.load_or_default() if e.expires_at is None]
+    static = protected.build(never=never_networks(), allowlist=allowlist.networks(lasting),
                              docker=protected.read_docker_networks())
     return {
         "enabled": True, "module": module, "refused": problem is not None,
@@ -1789,6 +1825,7 @@ def status(remote_addr) -> dict:
         "protected": protected_for(state or store.State(), _verified_client(remote_addr)).summary(),
         "allowlist": allowlist_info(),
         "server_ip": server_ip_info(),
+        "detection": {"sites": detection.load()},
         "sites": _site_rows(live, text, state, now, holds, country_facts),
         "plugin": _plugin_status(live, state, holds, text),
         "client_ip_profile": _profile_status(live, holds, text),
@@ -1818,7 +1855,10 @@ def expire_tick(now=None) -> str:
         holds = _holds(state)
         removed = store.prune_expired(state, now, sources=[n for n in render.active_sources(state) if n not in holds])
         aged = store.prune_management(state, now)
-        if not removed and not aged:
+        entries = allowlist.load()
+        allow = allowlist.active(entries, now)
+        lapsed = [e for e in entries if e not in allow]
+        if not removed and not aged and not lapsed:
             # Only a record-less policy may be out of date (first start, a
             # CLIENT_IP_MODE default, BANS_NEVER or Docker networks changed):
             # render those alone, writing no ban state.
@@ -1834,11 +1874,14 @@ def expire_tick(now=None) -> str:
             outcome = txn.apply_locked(changes, actor="system", source=source, audit_events=events)
             return "applied" if outcome.ok else outcome.code
         try:
-            changes = _candidates(state, protected_for(state), holds, now)
+            changes = _candidates(state, protected_for(state, allow=allow), holds, now, bans=_bans_present(state))
         except render.CapacityError:
             return "capacity_exceeded"      # BANS_MAX was lowered below the stored bans; never drop one to fit
-        outcome = txn.apply_locked(changes, actor="system", source="expiry", audit_events=_expired_events(removed))
-        if outcome.ok:
+        events = _expired_events(removed) + [("allowlist_expired", e.value) for e in lapsed[:EXPIRED_AUDIT_MAX]]
+        if lapsed:
+            changes.append(txn.Change(allowlist.PATH, "state", allowlist.dumps(allow)))
+        outcome = txn.apply_locked(changes, actor="system", source="expiry", audit_events=events)
+        if outcome.ok and (removed or aged):
             _after_commit(None)
     return "applied" if outcome.ok else outcome.code
 
