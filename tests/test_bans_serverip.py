@@ -169,6 +169,21 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.tick(now=now + timedelta(days=8)), "updated")
         self.assertIsNone(serverip.load()["v4"])
 
+    def test_only_a_confirmation_of_the_stored_address_extends_it(self):
+        now = store.utc_now()
+        self.tick(v4=trace(HOME), now=now)
+        with mock.patch.object(service, "_store_server_ip", lambda addresses: "caddy is down"):
+            self.assertEqual(self.tick(v4=trace(MOVED), now=now + timedelta(days=6)), "failed")
+        self.assertEqual(serverip.load()["v4"], HOME)
+        self.assertEqual(self.tick(now=now + timedelta(days=8)), "updated")
+        self.assertIsNone(serverip.load()["v4"])
+
+    def test_an_address_with_no_confirmation_on_record_is_not_kept(self):
+        self.tick(v4=trace(HOME))
+        os.remove(service.SERVER_IP_CHECK_PATH)
+        self.assertEqual(self.tick(), "updated")
+        self.assertIsNone(serverip.load()["v4"])
+
     def test_no_ipv6_is_normal_not_a_failure(self):
         self.assertEqual(self.tick(v4=trace(HOME)), "updated")
         self.assertIsNone(service.server_ip_info()["last_error"])
