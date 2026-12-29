@@ -486,6 +486,7 @@ above needs nothing from it. For enforcement without reloads, see
 | `BANS_DIR` | no | `/etc/caddy/console` | Generated Caddy files; inside the Caddyfile directory |
 | `BANS_MAX` | no | `10000` | Maximum prefixes rendered into Caddy |
 | `BANS_NEVER` | no | empty | Extra protected IPs/CIDRs, comma or space separated; invalid entry stops startup |
+| `BANS_PROTECT_SERVER_IP` | no | `true` | Never ban this server's own public IP, looked up at Cloudflare every 5 minutes |
 | `BANS_SYNC_INTERVAL` | no | `30` | Minimum seconds between CrowdSec-driven reloads (10-3600). |
 | `CROWDSEC_URL` | no | empty | LAPI URL; empty disables CrowdSec. The overlay sets `http://crowdsec:8080`. |
 | `CROWDSEC_CONSOLE_BOUNCER_KEY` | no | empty | Read-only bouncer key used only by the console. `CROWDSEC_CONSOLE_BOUNCER_KEY_FILE` reads it from a mounted file instead. |

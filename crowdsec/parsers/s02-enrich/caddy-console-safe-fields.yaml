@@ -19,3 +19,18 @@ statics:
     expression: evt.Parsed.http_user_agent
   - meta: sub_type
     expression: "evt.Meta.sub_type not in ['', nil] ? evt.Meta.sub_type : (evt.Meta.http_status == '401' && get(evt.Unmarshaled.caddy, 'auth_challenge') != nil && evt.Unmarshaled.caddy.auth_challenge startsWith 'Basic' ? 'auth_fail' : nil)"
+---
+# A banned client keeps getting 403s. Read as new attacks, they would renew its
+# ban for as long as it retries, so they are dropped here:
+#   caddy_console_blocked   set by the console's ban files and country policy
+#   an active decision      any other bouncer (for example plugin mode) refused it
+# A separate parser: CrowdSec skips a node's statics for every line its own
+# whitelist does not match, which would turn off the fields above.
+name: caddy-console/caddy-ban-responses
+description: "Ignore the 403s a banned client gets because it is banned"
+filter: "evt.Meta.log_type == 'http_access-log' && evt.Unmarshaled.caddy != nil && evt.Unmarshaled.caddy.request != nil"
+whitelist:
+  reason: "403 answered by an existing ban, not by the application"
+  expression:
+    - "evt.Meta.http_status == '403' && get(evt.Unmarshaled.caddy, 'caddy_console_blocked') != nil"
+    - "evt.Meta.http_status == '403' && GetActiveDecisionsCount(evt.Meta.source_ip) > 0"

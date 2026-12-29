@@ -6,7 +6,7 @@ import { confirmDialog } from './ui/dialog.js';
 import { toast } from './ui/toast.js';
 import { requestJson as call } from './security-api.js';
 import { Alert, Empty, Field } from './security-ui.js';
-import { ALLOWLIST_NOTE_MAX, allowlistPayload, allowlistRows, errorMessage } from './security-model.js';
+import { ALLOWLIST_NOTE_MAX, allowlistPayload, allowlistRows, errorMessage, serverIpText } from './security-model.js';
 
 const html = htm.bind(h);
 
@@ -48,8 +48,9 @@ function AddEntry({ onDone }) {
     </form>`;
 }
 
-export function AllowlistSection({ info, writable, onDone, children }) {
+export function AllowlistSection({ info, serverIp, writable, onDone, children }) {
   const rows = allowlistRows(info?.entries);
+  const server = serverIpText(serverIp);
   const remove = async (r) => {
     const ok = await confirmDialog({ title: `Remove ${r.value} from the never-ban list?`, body: 'Bans covering it are enforced again and Caddy reloads.', confirmLabel: 'Remove', danger: true });
     if (!ok) return;
@@ -58,6 +59,7 @@ export function AllowlistSection({ info, writable, onDone, children }) {
     onDone();
   };
   return html`
+    ${server && html`<${Alert} tone=${server.tone}>${server.text}</${Alert}>`}
     ${info?.corrupt && html`<${Alert} tone="crit">${info.corrupt}.</${Alert}>`}
     ${writable && !info?.corrupt && html`<${AddEntry} onDone=${onDone} />`}
     ${!rows.length ? html`<${Empty}>No addresses added. Built-in ranges below are always protected.</${Empty}>` : html`

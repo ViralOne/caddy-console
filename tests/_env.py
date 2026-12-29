@@ -36,5 +36,6 @@ os.environ.update({
     "BANS_ENABLED": "true",
     "BANS_DIR": BANS_DIR,
     "BANS_NEVER": "",
+    "BANS_PROTECT_SERVER_IP": "false",       # no lookups in tests
     "LOCK_DIR": LOCK_DIR,
 })

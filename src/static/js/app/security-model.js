@@ -16,6 +16,7 @@ const PROTECTED = {
   loopback: 'loopback', private: 'private network', link_local: 'link-local', cgnat: 'carrier-grade NAT',
   ula: 'IPv6 unique local', special: 'reserved or multicast', docker: 'Docker network', never: 'BANS_NEVER',
   operator: 'your verified console address', profile: 'client-IP profile', allowlist: 'never-ban list',
+  server: "this server's public IP",
 };
 export const protectedLabel = (category) => PROTECTED[category] || 'protected range';
 export const durationLabel = (id) => (DURATIONS.find(d => d.id === id) || {}).label || '';
@@ -95,6 +96,20 @@ export function banState(lookup) {
 }
 
 export const ALLOWLIST_NOTE_MAX = 200;
+
+/** The line above the never-ban list about the server's own address, or null when that is off. */
+export function serverIpText(info) {
+  if (!info?.enabled) return null;
+  const ips = (info.addresses || []).join(', ');
+  if (info.last_error) {
+    return { tone: 'warn', text: ips
+      ? `The last check of this server's public IP failed (${info.last_error}). ${ips} stays protected for now.`
+      : `This server's public IP could not be looked up (${info.last_error}), so it is not protected. Add it below.` };
+  }
+  return { tone: 'info', text: ips
+    ? `This server's public IP (${ips}) is never banned. It is updated automatically when it changes.`
+    : "This server's public IP has not been looked up yet." };
+}
 
 /** The body of POST /api/security/allowlist; the server re-validates everything. */
 export function allowlistPayload({ value, note } = {}) {

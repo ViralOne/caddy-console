@@ -61,7 +61,7 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(data.decode(), HEADER + "vars caddy_console_country_policy direct\n"
                          "@caddy_console_country_denied {\n"
                          f"\tnot client_ip 192.0.2.0/24 198.51.100.0/24 2001:db8:1::/48 {BASE} 203.0.113.250/32\n}}\n"
-                         "handle @caddy_console_country_denied {\n\trespond 403\n}\n")
+                         "handle @caddy_console_country_denied {\n\tlog_append caddy_console_blocked country\n\trespond 403\n}\n")
         self.assertEqual((facts["prefixes"], facts["month"]), ({"v4": 2, "v6": 1, "total": 3}, "2026-11"))
 
     def test_cloudflare_trusts_the_header_only_from_the_selected_peers(self):
@@ -71,7 +71,7 @@ class RenderTest(unittest.TestCase):
                          "@caddy_console_country_denied {\n"
                          f"\tnot client_ip {BASE}\n\tnot {{\n\t\tremote_ip 172.31.0.2/32\n"
                          "\t\theader_regexp CF-IPCountry ^(?:DE|RO)$\n\t}\n}\n"
-                         "handle @caddy_console_country_denied {\n\trespond 403\n}\n")
+                         "handle @caddy_console_country_denied {\n\tlog_append caddy_console_blocked country\n\trespond 403\n}\n")
         self.assertEqual(facts["profile"], "cloudflare")
 
     def test_cloudflare_without_a_peer_is_refused(self):

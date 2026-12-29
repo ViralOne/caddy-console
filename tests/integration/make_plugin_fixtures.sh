@@ -16,9 +16,9 @@ route() {   # $1: dir, $2: exclusion tokens
 }
 route current "private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10"
 route old "private_ranges 100.64.0.0/10 169.254.0.0/16"
-printf '%s\nvars caddy_console_manual_policy 1\n@caddy_console_manual_banned {\n\tclient_ip 198.51.100.0/24 203.0.113.7\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_manual_banned {\n\trespond 403\n}\n' "$H" \
+printf '%s\nvars caddy_console_manual_policy 1\n@caddy_console_manual_banned {\n\tclient_ip 198.51.100.0/24 203.0.113.7\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_manual_banned {\n\tlog_append caddy_console_blocked manual\n\trespond 403\n}\n' "$H" \
   > "$tmp/fx/current/bans-manual.caddy"
-printf '%s\nvars caddy_console_crowdsec_policy 1\n@caddy_console_crowdsec_banned {\n\tclient_ip 192.0.2.0/24 203.0.113.9\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_crowdsec_banned {\n\trespond 403\n}\n' "$H" \
+printf '%s\nvars caddy_console_crowdsec_policy 1\n@caddy_console_crowdsec_banned {\n\tclient_ip 192.0.2.0/24 203.0.113.9\n\tnot client_ip private_ranges 100.64.0.0/10 169.254.0.0/16 fc00::/7 fe80::/10\n}\nhandle @caddy_console_crowdsec_banned {\n\tlog_append caddy_console_blocked crowdsec\n\trespond 403\n}\n' "$H" \
   > "$tmp/fx/current/bans-crowdsec.caddy"
 G='{
 	admin 0.0.0.0:2019

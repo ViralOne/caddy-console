@@ -71,6 +71,7 @@ services:
       - BANS_DIR
       - BANS_MAX
       - BANS_NEVER
+      - BANS_PROTECT_SERVER_IP
       - CLIENT_IP_MODE
       - CLOUDFLARE_RANGES_AUTO_UPDATE
       - COUNTRY_MAX_PREFIXES

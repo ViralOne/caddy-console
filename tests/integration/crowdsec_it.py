@@ -183,6 +183,13 @@ def cmd_wait_decisions():
         wait(lambda: get(CS, ip=ip).status_code == 403, 90, f"file enforcement for {ip}")
 
 
+def cmd_banned_retries(ip):
+    """What a banned browser does: enough distinct 403s for http-probing."""
+    codes = {get(CS, f"/retry-{time.time_ns()}", ip=ip).status_code for _ in range(30)}
+    if codes != {403}:
+        fail(f"expected only 403 for {ip} while it is banned, got {sorted(codes)}")
+
+
 def cmd_wait_enforced(ip, t0, seconds, expect):
     wait(lambda: get(CS, ip=ip).status_code == int(expect), int(seconds) + 10, f"HTTP {expect} for {ip}")
     elapsed = time.time() - float(t0)

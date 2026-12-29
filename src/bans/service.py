@@ -23,7 +23,7 @@ import requests as http_client
 from .. import audit, config, locks
 from ..geoip import geoip
 from ..routes.editor import caddyfile_lock
-from . import addr, allowlist, cfranges, country, countrydata, detect, fsio, lapi, lapimachine, plugin, pluginpolicy, profile, protected, render, scan, store, syncstate, txn
+from . import addr, allowlist, cfranges, country, countrydata, detect, fsio, lapi, lapimachine, plugin, pluginpolicy, profile, protected, render, scan, serverip, store, syncstate, txn
 from . import caddy as caddy_admin
 
 AVAILABLE_TTL = 300.0
@@ -217,16 +217,20 @@ def _verified_client(remote_addr):
     return ip
 
 
-def protected_for(state, client=None, prof=None, allow=None):
+def protected_for(state, client=None, prof=None, allow=None, server=None):
     """prof: the profile a transaction is about to commit; default the stored one.
     allow: the never-ban entries about to be committed; default the stored ones.
+    server: the server addresses about to be committed; default the stored ones.
     Proxied mode adds the Cloudflare edge to the protected set (spec 4.1)."""
     management = store.management_networks(state)
     if client is not None:
         management.append(ipaddress.ip_network(client))
     prof = prof if prof is not None else profile.load_or_default()
     entries = allow if allow is not None else allowlist.load_or_default()
-    return protected.build(never=never_networks(), allowlist=allowlist.networks(entries), management=management,
+    if server is None:
+        server = serverip.load() if config.BANS_PROTECT_SERVER_IP else serverip.empty()
+    return protected.build(never=never_networks(), allowlist=allowlist.networks(entries),
+                           server=serverip.networks(server), management=management,
                            docker=protected.read_docker_networks(), profile=prof.protected_networks())
 
 
@@ -823,6 +827,110 @@ def remove_allowlist(entry_id, actor):
             raise allowlist.InputError("not_found", "That never-ban entry no longer exists.", 404)
         return [e for e in entries if e.id != entry_id], {"entry": dataclasses.asdict(found)}
     return _allowlist_transaction(actor, change, "allowlist_removed")
+
+
+# --- this server's own public IP (src/bans/serverip.py) -----------------------------------
+
+SERVER_IP_CHECK_PATH = os.path.join(config.BACKUP_DIR, "server-ip-check.json")
+SERVER_IP_LOCK_PATH = os.path.join(config.BACKUP_DIR, "server-ip.lock")
+SERVER_IP_LOCK_NAME = "server-ip.lock"
+_server_ip_thread_lock = threading.Lock()
+SERVER_IP_INTERVAL = 300
+# An address no lookup has confirmed for this long may belong to someone else by now.
+SERVER_IP_MAX_AGE = timedelta(days=7)
+
+
+def _server_ip_meta() -> dict:
+    """When each address was last confirmed. Like the range check, not
+    transaction state: losing it only makes the next lookup run early."""
+    try:
+        with open(SERVER_IP_CHECK_PATH, "rb") as f:
+            doc = json.loads(f.read(16 * 1024).decode("utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
+def server_ip_due() -> bool:
+    return not 0 <= _seconds_since_check(_server_ip_meta()) < SERVER_IP_INTERVAL
+
+
+def server_ip_info() -> dict:
+    enabled = config.BANS_PROTECT_SERVER_IP
+    meta = _server_ip_meta() if enabled else {}
+    stored = serverip.load() if enabled else serverip.empty()
+    return {"enabled": enabled, "addresses": [stored[f] for f in serverip.FAMILIES if stored[f]],
+            "checked_at": meta.get("checked_at"), "last_error": meta.get("last_error")}
+
+
+def _store_server_ip(addresses):
+    """Commit the addresses with every policy repeating the protected set, in
+    one journal and one reload. Returns an error message or None."""
+    def prepare(state, corrupt):
+        try:
+            changes = _candidates(state, protected_for(state, server=addresses), _holds(state), store.utc_now(),
+                                  bans=_bans_present(state))
+        except render.CapacityError as e:
+            return f"the ban files would exceed BANS_MAX ({e})"
+        changes.append(txn.Change(serverip.PATH, "state", serverip.dumps(addresses)))
+        detail = " ".join(addresses[f] for f in serverip.FAMILIES if addresses[f]) or "none"
+        return _Plan(changes, "system", "server-ip", [("server_ip_changed", detail)])
+
+    refused, plan, outcome = _locked_transaction(prepare, background=True)
+    if refused is not None:
+        return refused.message
+    if outcome is None:
+        return plan
+    return None if outcome.ok else outcome.message
+
+
+def _confirmed(meta, family, now):
+    """When this address was last confirmed; unknown or in the future counts from now."""
+    try:
+        return min(store.parse_iso(meta["confirmed"][family]), now)
+    except (KeyError, TypeError, ValueError):
+        return now
+
+
+def server_ip_tick(session=None, now=None) -> str:
+    """Look the address up when due, one worker at a time and never under
+    caddyfile_lock(). A failed lookup keeps the last address for SERVER_IP_MAX_AGE."""
+    if not (config.BANS_ENABLED and config.BANS_PROTECT_SERVER_IP):
+        if config.BANS_ENABLED and serverip.load() != serverip.empty():
+            _store_server_ip(serverip.empty())
+        return "disabled"
+    if not server_ip_due():
+        return "current"
+    with locks.try_lock(SERVER_IP_LOCK_NAME, SERVER_IP_LOCK_PATH, _server_ip_thread_lock) as held:
+        if not held:
+            return "busy"
+        if not server_ip_due():
+            return "current"
+        now = now or store.utc_now()
+        session = session or serverip.new_session()
+        stored, meta = serverip.load(), _server_ip_meta()
+        found, confirmed, errors = serverip.empty(), {}, {}
+        for family in serverip.FAMILIES:
+            try:
+                found[family] = serverip.fetch(session, family)
+                confirmed[family] = store.iso(now)
+            except serverip.LookupFailed as e:
+                errors[family] = str(e)
+                since = _confirmed(meta, family, now)
+                if stored[family] and now - since < SERVER_IP_MAX_AGE:
+                    found[family], confirmed[family] = stored[family], store.iso(since)
+        # A family this server simply does not have is not a failure.
+        error = "; ".join(e for f, e in errors.items() if stored[f] or len(errors) == len(serverip.FAMILIES)) or None
+        changed = found != stored
+        failed = _store_server_ip(found) if changed else None
+        doc = {"checked_at": store.iso(store.utc_now()), "confirmed": confirmed, "last_error": (failed or error or "")[:300] or None}
+        try:
+            fsio.atomic_write(SERVER_IP_CHECK_PATH, json.dumps(doc, sort_keys=True).encode(), 0o600)
+        except OSError as e:
+            log.warning("Could not record the server's public IP check: %s", e)
+        if failed:
+            return "failed"
+        return "updated" if changed else ("failed" if error else "current")
 
 
 def _reset_aux(source, payload, actor):
@@ -1648,6 +1756,7 @@ def status(remote_addr) -> dict:
         "sources": sources,
         "protected": protected_for(state or store.State(), _verified_client(remote_addr)).summary(),
         "allowlist": allowlist_info(),
+        "server_ip": server_ip_info(),
         "sites": _site_rows(live, text, state, now, holds, country_facts),
         "plugin": _plugin_status(live, state, holds, text),
         "client_ip_profile": _profile_status(live, holds, text),
