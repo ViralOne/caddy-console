@@ -1,5 +1,9 @@
 version: 2
 
+# Version updates run weekly. Security updates ignore the schedule and the PR limit:
+# Dependabot opens them when an alert appears, one PR per package unless a group
+# with "applies-to: security-updates" collects them.
+
 updates:
   - package-ecosystem: "uv"
     directory: "/"
@@ -17,6 +21,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      python-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
   - package-ecosystem: "npm"
     directory: "/"
@@ -34,6 +42,10 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      js-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
   - package-ecosystem: "docker"
     directory: "/"
@@ -86,6 +98,10 @@ updates:
         applies-to: version-updates
         patterns:
           - "*"
+      actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
 
   # Plugin images (caddy-plugin/): the Caddy builds' go.mod/go.sum. A plugin
   # bump must pass the plugin integration suite (client IP in direct, proxied
@@ -101,6 +117,11 @@ updates:
       default-days: 7
     groups:
       caddy-plugin-modules:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      caddy-plugin-security:
+        applies-to: security-updates
         patterns:
           - "*"
 

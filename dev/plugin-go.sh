@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Keep in step with the FROM line in caddy-plugin/Dockerfile (Dependabot updates that one).
-BUILDER=caddy:2.11.9-builder@sha256:cda07fe9d82728c7ac44d844306d435e98131423dc7b114f05a8a8ecfff94707
+BUILDER=caddy:2.11.9-builder@sha256:409a9e515de42fb07fda78ac23b0c37f75d6a039858c399cad3de5c1c97eeeeb
 RUN=(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOPATH=/tmp/go -e GOCACHE=/tmp/gocache
      -e GOTOOLCHAIN=local -e CGO_ENABLED=0)
 # Pass a GOPROXY override through (for example GOPROXY=direct where proxy.golang.org

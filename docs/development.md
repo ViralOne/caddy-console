@@ -108,6 +108,16 @@ change updates both `caddy-plugin/*/go.mod` files, `PLUGIN_VERSION` in
 because that suite proves the plugin uses Caddy's resolved client IP in the
 direct, proxied and tunnel fixtures.
 
+## CI
+
+A pull request runs only the suites its files can affect (`dev/ci-jobs.py`
+decides; an unknown path counts as app code). A push to `master` runs every
+suite and publishes the images, except when only docs, `docker-compose.nas*.yaml`
+or `.github/dependabot.yml` changed. Pull requests do not publish images.
+
+Dependabot checks versions weekly. Security updates open when an alert appears,
+grouped into one pull request per ecosystem.
+
 ## Front-end build
 
 App code is plain ES modules loaded straight by the browser — **no build step**,
